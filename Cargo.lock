@@ -123,7 +123,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "notify"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "schemars",
  "serde",
@@ -337,8 +337,9 @@ dependencies = [
 
 [[package]]
 name = "trunk-recorder-plugin"
-version = "0.7.0"
-source = "git+https://github.com/TrunkRecorder/trunk-recorder-pro?tag=v0.2.10#bd811fd3ce84add4572abfb03fb9b2d8becc8262"
+version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37a6b2c8c862c84a8acb252b5ae133219bc2e2d9e5ae06b15b61d340409ba27e"
 dependencies = [
  "schemars",
  "serde",
@@ -490,7 +491,3 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[patch.unused]]
-name = "trunk-recorder-plugin"
-version = "0.11.0"
