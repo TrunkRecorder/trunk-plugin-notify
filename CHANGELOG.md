@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.4]
+
+- Built with trunk-recorder-plugin 0.20.0, so it keeps working when a later recorder adds a kind of system,
+  a reason or a mode it doesn't know. Needs Trunk Recorder Pro newer than v0.5.3.
+
 ## [0.2.3]
 
 - Built with trunk-recorder-plugin 0.19.0 from crates.io (it was built from Trunk Recorder Pro v0.2.10's

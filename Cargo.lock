@@ -123,7 +123,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "notify"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "schemars",
  "serde",
@@ -337,9 +337,9 @@ dependencies = [
 
 [[package]]
 name = "trunk-recorder-plugin"
-version = "0.19.1"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d422c3623a95c7997c7e91608beca203824e0cbbf8d38c58da14a1c190daad64"
+checksum = "e302a496bffbd45e429e872bcf1f97f5c6fae18ea93fb86b738ac89bd70a936e"
 dependencies = [
  "schemars",
  "serde",
