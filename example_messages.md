@@ -3,7 +3,7 @@
 ## The notification (format `json`)
 
 What a webhook in the JSON format is sent, and what a command gets on stdin. `event` is
-`signal`, `tone`, `emergency`, `call`, `new_talkgroup`, `new_radio`, `recording` (a call's
+`signal`, `tone`, `emergency`, `call`, `new_talkgroup`, `new_radio`, `control_channel`, `recording` (a call's
 recording, following a notification about it) or `test`.
 
 ```json
@@ -72,7 +72,8 @@ command gets the file as `TRP_AUDIO` instead).
 
 ## Discord
 
-An embed, coloured by event (signal orange, emergency red, tone blue, recording green, new purple).
+An embed, coloured by event (signal orange, emergency red, tone blue, recording green, new purple,
+control channel brown).
 A recording's audio is attached as a file (multipart, the JSON as `payload_json`).
 
 ```json
@@ -112,7 +113,7 @@ A recording's audio is attached as a file (multipart, the JSON as `payload_json`
 ## ntfy
 
 The words as the body, with the title and the rest in the URL's query: `title`, `tags` (`bell`,
-`rotating_light`, `speaker`, `new` or `radio`), `priority=high` for signals and emergencies, and
+`rotating_light`, `speaker`, `new`, `warning` for a control channel, or `radio`), `priority=high` for signals and emergencies, and
 `click` (the recording's link). A recording's audio is sent as the attachment, the words then as
 `message` and the file's name as `filename`.
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+- A rule can watch control channels: **A control channel is lost (or back)** (`control_channel`).
+  A site is lost when it has no control channel or decodes nothing on it, or decodes under a share of its usual rate
+  (**Under, % of its usual rate**, `belowPct`, 60 % as the web interface warns), for **For at
+  least, s** (`forS`, 60); back when it has recovered as long, with how long it was lost (**Say
+  when it's back**, `sayBack`). **Sites** (`sites`) narrows it by site name. The usual rate is
+  learned from what each site decodes while it does well. It reads the recorder's `status`, so it
+  works with every recorder this plugin does.
+
 ## [0.2.4]
 
 - Built with trunk-recorder-plugin 0.20.0, so it keeps working when a later recorder adds a kind of system,

@@ -4,6 +4,7 @@
 //! Discord, Slack, ntfy) and commands, with a call's recording to follow.
 
 mod deliver;
+mod health;
 mod payload;
 mod rules;
 mod seen;
@@ -15,14 +16,15 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use trunk_recorder_plugin::{
-    protocol::Page, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Reply, Setup, TonePatternEvent, Topic, UnitEvent,
-    UnitWhat,
+    protocol::Page, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Reply, Setup, Status, TonePatternEvent, Topic,
+    UnitEvent, UnitWhat,
 };
 
+use health::{Change, Health};
 use payload::Notification;
 use rules::{Notice, Notifier};
 use seen::Seen;
-use settings::{Destination, Event, Settings, When};
+use settings::{Destination, Event, Rule, Settings, When};
 
 /// A follow-up waits this long for its call to end.
 const FOLLOW_UP_WAIT: Duration = Duration::from_secs(3600);
@@ -66,6 +68,9 @@ struct Notify {
     saved: Instant,
     follow_ups: Vec<FollowUp>,
     data_dir: PathBuf,
+    health: Health,
+    /// The last status: its time, the time taken for it, and the time here then.
+    status_clock: Option<(f64, f64, f64)>,
 }
 
 impl Plugin for Notify {
@@ -75,7 +80,7 @@ impl Plugin for Notify {
     fn manifest() -> Manifest {
         Manifest {
             name: "Notifications".into(),
-            subscribe: vec![Topic::TonePattern, Topic::CallStart, Topic::CallEnd, Topic::Unit, Topic::CallConcluded],
+            subscribe: vec![Topic::TonePattern, Topic::CallStart, Topic::CallEnd, Topic::Unit, Topic::CallConcluded, Topic::Status],
             page: Some(Page { title: "Notifications".into() }),
             live_settings: true,
             contribute: vec![Contribution {
@@ -94,7 +99,18 @@ impl Plugin for Notify {
         host.info(summary(&settings, Some(&host)));
         let sender = deliver::Sender::start(host.clone());
         let seen = Seen::load(&setup.data_dir);
-        Ok(Notify { host, settings, notifier: Notifier::default(), sender, seen, saved: Instant::now(), follow_ups: Vec::new(), data_dir: setup.data_dir })
+        Ok(Notify {
+            host,
+            settings,
+            notifier: Notifier::default(),
+            sender,
+            seen,
+            saved: Instant::now(),
+            follow_ups: Vec::new(),
+            data_dir: setup.data_dir,
+            health: Health::default(),
+            status_clock: None,
+        })
     }
 
     fn tone_pattern(&mut self, e: TonePatternEvent) {
@@ -247,6 +263,41 @@ impl Plugin for Notify {
         self.host.call_result(&c.path, Outcome::Ok, if recording { "recording sent" } else { "sent" }, "");
     }
 
+    // Every few seconds: each site's control channel, watched by the rules for it.
+    fn status(&mut self, st: Status) {
+        self.overdue();
+        // The recorder's time, while it moves on. It stands still while its radios send nothing (it's
+        // their samples' time): then the time here, so a site lost that way is still timed.
+        let t = health::status_time(&mut self.status_clock, st.time, now());
+        let sites: Vec<health::Site> = st
+            .systems
+            .iter()
+            .map(|s| health::Site {
+                system: s.scope.short_name.clone(),
+                site: if s.scope.site_name.is_empty() { s.scope.short_name.clone() } else { s.scope.site_name.clone() },
+                hz: s.scope.control_channel_hz,
+                rate: s.decode_rate,
+            })
+            .collect();
+        for s in &sites {
+            self.health.learn(s, t);
+        }
+        let rules: Vec<Rule> = self.settings.rules.iter().filter(|r| r.enabled && r.event == Event::ControlChannel).cloned().collect();
+        self.health.keep_rules(&rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>());
+        for r in &rules {
+            for s in &sites {
+                let Some(change) = self.health.watch(&r.name, s, r.below_pct, r.for_s, t) else { continue };
+                if matches!(change, Change::Back { .. }) && !r.say_back {
+                    continue;
+                }
+                let n = site_notice(s, change, t);
+                for (_, note) in self.notifier.notice(std::slice::from_ref(r), &n) {
+                    self.tell(note, &r.to, None);
+                }
+            }
+        }
+    }
+
     fn action(&mut self, a: Action, reply: Reply) {
         let recording = match a.action.as_str() {
             "test" => false,
@@ -378,6 +429,36 @@ fn summary(s: &Settings, host: Option<&Host>) -> String {
     format!("{on} rule{} on, {} destination{}", if on == 1 { "" } else { "s" }, names.len(), if names.len() == 1 { "" } else { "s" })
 }
 
+/// A site's control channel lost or back, as rules see it.
+fn site_notice(s: &health::Site, change: Change, t: f64) -> Notice {
+    let label = if s.site == s.system { s.system.clone() } else { format!("{} {}", s.system, s.site) };
+    let on = s.hz.map_or(String::new(), |hz| format!(", {}", health::mhz(hz)));
+    let (state, text, usual, after) = match change {
+        Change::Lost { usual } => {
+            let how = match (s.hz, usual) {
+                (None, _) => "searching, none decoded".to_string(),
+                (Some(_), _) if s.rate < health::DEAD => "nothing decoded".to_string(),
+                (Some(_), Some(u)) => format!("{:.1} msg/s, usual {u:.0}", s.rate),
+                (Some(_), None) => format!("{:.1} msg/s", s.rate),
+            };
+            ("lost", format!("Control channel lost: {label}{on}: {how}"), usual, None)
+        }
+        Change::Back { after, usual } => {
+            ("back", format!("Control channel back: {label}{on}: {:.0} msg/s, after {}", s.rate, health::took(after)), usual, Some(after))
+        }
+    };
+    Notice {
+        event: Some(Event::ControlChannel),
+        system: s.system.clone(),
+        site: s.site.clone(),
+        pattern: state.into(),
+        text,
+        time: t,
+        detail: json!({ "state": state, "rate": s.rate, "usual": usual, "controlChannelHz": s.hz, "lostForS": after }),
+        ..Default::default()
+    }
+}
+
 /// "1675303 (Engine 4)", or the number alone.
 fn named(unit: u32, tag: &str) -> String {
     if tag.is_empty() {
@@ -452,6 +533,61 @@ mod tests {
         );
         assert!(run.logs().iter().any(|(_, l)| l.contains("LOCALTOWN FIRE PAGE: wood:FD_PAGE on TG 1 Fire Dispatch")), "{:?}", run.logs());
         assert!(!run.logs().iter().any(|(_, l)| l.contains("Any tone")), "not Morse");
+    }
+
+    /// A site's control channel: lost when it falls far under its usual rate for a minute, back
+    /// once it has recovered for one; a short dip says nothing, and another site isn't the rule's.
+    #[cfg(unix)]
+    #[test]
+    fn a_control_channel_lost_and_back() {
+        let dir = testing::temp_dir("notify-cc");
+        let out = dir.join("got.txt");
+        let config = json!({
+            "rules": [{ "name": "CC", "event": "control_channel", "systems": ["metro"], "sites": ["north"], "to": ["log"] }],
+            "destinations": [{ "name": "log", "type": "command", "command": format!("(echo \"$TRP_EVENT|$TRP_TEXT\") >> {}", out.display()) }]
+        });
+        let mut msgs = vec![HostMessage::Hello(testing::hello(&dir, config))];
+        let mut t = 1_800_000_000.0;
+        let mut status = |north: f64, south: f64, secs: f64| {
+            let end = t + secs;
+            while t < end {
+                let site = |name: &str, rate: f64| trunk_recorder_plugin::SystemStatus {
+                    scope: trunk_recorder_plugin::SiteScope {
+                        short_name: "metro".into(),
+                        site_name: name.into(),
+                        control_channel_hz: Some(851_012_500),
+                        ..Default::default()
+                    },
+                    decode_rate: rate,
+                    ..Default::default()
+                };
+                msgs.push(HostMessage::Status(Status { time: t, systems: vec![site("north", north), site("south", south)] }));
+                t += 3.0;
+            }
+        };
+        status(130.0, 40.0, 600.0); // learned
+        status(3.0, 40.0, 30.0); // a dip
+        status(130.0, 40.0, 60.0);
+        status(3.0, 2.0, 300.0); // lost (south too, but it isn't the rule's)
+        status(128.0, 40.0, 120.0); // back
+        let run = testing::run::<Notify>(msgs);
+        assert!(run.ready());
+        let mut lines = Vec::new();
+        for _ in 0..50 {
+            lines = std::fs::read_to_string(&out).unwrap_or_default().lines().map(String::from).collect::<Vec<_>>();
+            if lines.len() >= 2 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        lines.sort_by_key(|l| l.contains("back"));
+        assert_eq!(
+            lines,
+            [
+                "control_channel|Control channel lost: metro north, 851.0125 MHz: 3.0 msg/s, usual 130",
+                "control_channel|Control channel back: metro north, 851.0125 MHz: 128 msg/s, after 5 min",
+            ]
+        );
     }
 
     #[test]

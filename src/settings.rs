@@ -48,6 +48,26 @@ pub struct Rule {
     /// Empty: any.
     #[schemars(extend("x-systems" = true))]
     pub systems: Vec<String>,
+    /// Sites
+    ///
+    /// Site names, as Setup has them (a system of one site: its short name). Empty: any.
+    #[schemars(extend("x-when" = { "event": "control_channel" }))]
+    pub sites: Vec<String>,
+    /// Under, % of its usual rate
+    ///
+    /// Lost when a site decodes fewer control channel messages a second than this share of its usual
+    /// rate (learned from its first five minutes, then over about an hour of doing well), or has no
+    /// control channel. The web interface warns under 60 %.
+    #[schemars(range(min = 1, max = 99), extend("x-when" = { "event": "control_channel" }))]
+    pub below_pct: u32,
+    /// For at least, s
+    ///
+    /// How long it has to last before it's lost, and before it's back.
+    #[schemars(range(min = 0, max = 3600), extend("x-when" = { "event": "control_channel" }))]
+    pub for_s: u32,
+    /// Say when it's back
+    #[schemars(extend("x-when" = { "event": "control_channel" }))]
+    pub say_back: bool,
     /// Signals
     ///
     /// Which (empty: any signal of the systems'). Signals are named in Setup (each system's Signals).
@@ -125,6 +145,10 @@ impl Default for Rule {
             enabled: true,
             event: Event::Signal,
             systems: Vec::new(),
+            sites: Vec::new(),
+            below_pct: 60,
+            for_s: 60,
+            say_back: true,
             signals: Vec::new(),
             patterns: Vec::new(),
             tones: Vec::new(),
@@ -159,6 +183,8 @@ pub enum Event {
     NewTalkgroup,
     /// A new radio is heard
     NewRadio,
+    /// A control channel is lost (or back)
+    ControlChannel,
 }
 
 impl Event {
@@ -170,6 +196,7 @@ impl Event {
             Event::Call => "call",
             Event::NewTalkgroup => "new_talkgroup",
             Event::NewRadio => "new_radio",
+            Event::ControlChannel => "control_channel",
         }
     }
 }

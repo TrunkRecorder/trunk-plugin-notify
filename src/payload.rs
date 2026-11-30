@@ -181,6 +181,7 @@ fn color(event: &str) -> u32 {
         "tone" => 0x1E88E5,
         "recording" => 0x43A047,
         "new_talkgroup" | "new_radio" => 0x8E24AA,
+        "control_channel" => 0x6D4C41,
         _ => 0x757575,
     }
 }
@@ -192,6 +193,7 @@ fn tag(event: &str) -> &'static str {
         "signal" | "tone" => "bell",
         "recording" => "speaker",
         "new_talkgroup" | "new_radio" => "new",
+        "control_channel" => "warning",
         _ => "radio",
     }
 }
