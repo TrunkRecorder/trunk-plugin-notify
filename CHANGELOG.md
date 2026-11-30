@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3]
+
+- Built with trunk-recorder-plugin 0.19.0 from crates.io (it was built from Trunk Recorder Pro v0.2.10's
+  SDK 0.7.0): needs Trunk Recorder Pro newer than v0.5.3. A radio's emergency alarm is read as the SDK's
+  `UnitWhat::EmergencyAlarm`. A tone's `detail` now also has the recorder's `system_id` (and `site`,
+  `site_id` where a site heard it), as the recorder sends them.
+
 ## [0.2.2]
 
 - Rules take exclude lists: **Not these talkgroups** (`excludeTalkgroups`) and **Not these radios**

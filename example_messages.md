@@ -23,6 +23,7 @@ recording, following a notification about it) or `test`.
   "time": 1792687369.42,
   "detail": {
     "short_name": "wood",
+    "system_id": 1,
     "call_num": 18233,
     "talkgroup": 1,
     "alpha_tag": "Fire Dispatch",

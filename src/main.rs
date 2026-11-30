@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use trunk_recorder_plugin::{
-    topic, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Page, Plugin, Reply, Setup, TonePatternEvent, UnitEvent,
+    protocol::Page, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Reply, Setup, TonePatternEvent, Topic, UnitEvent,
+    UnitWhat,
 };
 
 use payload::Notification;
@@ -74,7 +75,7 @@ impl Plugin for Notify {
     fn manifest() -> Manifest {
         Manifest {
             name: "Notifications".into(),
-            subscribe: vec![topic::TONE_PATTERN.into(), topic::CALL_START.into(), topic::CALL_END.into(), topic::UNIT.into(), topic::CALL_CONCLUDED.into()],
+            subscribe: vec![Topic::TonePattern, Topic::CallStart, Topic::CallEnd, Topic::Unit, Topic::CallConcluded],
             page: Some(Page { title: "Notifications".into() }),
             live_settings: true,
             contribute: vec![Contribution {
@@ -176,7 +177,7 @@ impl Plugin for Notify {
 
     fn unit(&mut self, u: UnitEvent) {
         self.overdue();
-        if u.kind != "emergency_alarm" || u.unit == 0 {
+        if u.what != UnitWhat::EmergencyAlarm || u.unit == 0 {
             return;
         }
         let alpha = u.alpha_tag.clone();
@@ -190,7 +191,7 @@ impl Plugin for Notify {
             unit_tag: u.tag.clone(),
             text: format!("Emergency alarm: unit {}{}", named(u.unit, &u.tag), u.talkgroup.map_or(String::new(), |tg| format!(" {}", on_tg(tg, &alpha)))),
             time: u.time,
-            detail: json!({ "kind": "emergency_alarm" }),
+            detail: json!({ "kind": u.what.key() }),
             ..Default::default()
         });
     }

@@ -21,9 +21,7 @@ recorder's computer. A call's recording can follow.
 - **Send a test** and **Send a test recording** on each destination
 - Its own page in the recorder's interface, and a **Notify** button on each signal
 
-Needs Trunk Recorder Pro 0.2.10 or later (plugin SDK 0.7.0). On an earlier recorder it runs, but
-hears no tones, and has no page of its own. Until SDK 0.7.0 is on crates.io, it's built from
-Trunk Recorder Pro's v0.2.10.
+Needs Trunk Recorder Pro newer than v0.5.3 (plugin SDK 0.19.0).
 
 ## Install
 
