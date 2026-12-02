@@ -98,7 +98,17 @@ impl Plugin for Notify {
         host.info(summary(&settings, Some(&host)));
         let sender = deliver::Sender::start(host.clone());
         let seen = Seen::load(&setup.data_dir);
-        Ok(Notify { host, settings, notifier: Notifier::default(), sender, seen, saved: Instant::now(), follow_ups: Vec::new(), data_dir: setup.data_dir, system_names })
+        Ok(Notify {
+            host,
+            settings,
+            notifier: Notifier::default(),
+            sender,
+            seen,
+            saved: Instant::now(),
+            follow_ups: Vec::new(),
+            data_dir: setup.data_dir,
+            system_names,
+        })
     }
 
     fn tone_pattern(&mut self, e: TonePatternEvent) {
