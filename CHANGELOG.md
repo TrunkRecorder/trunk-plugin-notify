@@ -8,6 +8,11 @@
   which `event` no longer says. They come after the keys there were, which are as they were, as are Discord's,
   Slack's and ntfy's messages.
 
+## [0.2.5]
+
+- Built with trunk-recorder-plugin 0.21.0, Trunk Recorder Pro v0.6.0's: TETRA systems, their voice
+  mode and codec are read by name. Needs Trunk Recorder Pro newer than v0.5.3, as before.
+
 ## [0.2.4]
 
 - Built with trunk-recorder-plugin 0.20.0, so it keeps working when a later recorder adds a kind of system,
