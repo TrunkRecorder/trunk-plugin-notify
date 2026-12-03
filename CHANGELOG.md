@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A **Slack app** destination (`type: "slack"`, with a bot `token` and `channel`): messages go to the
+  channel as blocks, and a recording is uploaded as a file with the message as its comment, which
+  Slack's incoming webhooks can't do. Slack webhooks are unchanged.
 - A rule can watch control channels: **A control channel is lost (or back)** (`control_channel`).
   A site is lost when it has no control channel or decodes nothing on it, or decodes under a share of its usual rate
   (**Under, % of its usual rate**, `belowPct`, 60 % as the web interface warns), for **For at
