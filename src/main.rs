@@ -9,6 +9,7 @@ mod rules;
 mod seen;
 mod settings;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -66,6 +67,8 @@ struct Notify {
     saved: Instant,
     follow_ups: Vec<FollowUp>,
     data_dir: PathBuf,
+    /// What people call each system, by short name (`system_name`).
+    system_names: HashMap<String, String>,
 }
 
 impl Plugin for Notify {
@@ -90,11 +93,22 @@ impl Plugin for Notify {
     }
 
     fn start(host: Host, setup: Setup<Settings, NoConfig>) -> Result<Self, String> {
+        let system_names = system_names(&setup);
         let settings = setup.config;
         host.info(summary(&settings, Some(&host)));
         let sender = deliver::Sender::start(host.clone());
         let seen = Seen::load(&setup.data_dir);
-        Ok(Notify { host, settings, notifier: Notifier::default(), sender, seen, saved: Instant::now(), follow_ups: Vec::new(), data_dir: setup.data_dir })
+        Ok(Notify {
+            host,
+            settings,
+            notifier: Notifier::default(),
+            sender,
+            seen,
+            saved: Instant::now(),
+            follow_ups: Vec::new(),
+            data_dir: setup.data_dir,
+            system_names,
+        })
     }
 
     fn tone_pattern(&mut self, e: TonePatternEvent) {
@@ -268,6 +282,7 @@ impl Plugin for Notify {
     fn settings(&mut self, setup: Setup<Settings, NoConfig>) -> Result<(), String> {
         // (No warnings here: a name half typed in the form would be one.)
         self.host.debug(summary(&setup.config, None));
+        self.system_names = system_names(&setup);
         self.settings = setup.config;
         Ok(())
     }
@@ -283,8 +298,9 @@ impl Notify {
         if !self.settings.rules.iter().any(|r| r.enabled && Some(r.event) == n.event) {
             return;
         }
-        for (i, note) in self.notifier.notice(&self.settings.rules, &n) {
+        for (i, mut note) in self.notifier.notice(&self.settings.rules, &n) {
             let rule = &self.settings.rules[i];
+            note.system_name = self.system_names.get(&note.short_name).cloned().unwrap_or_default();
             // (On no call, as a radio's alarm: there's no end to wait for.)
             let on_call = note.call_num.is_some();
             let (now, at_end) = match rule.send {
@@ -326,7 +342,7 @@ impl Notify {
             n.id = self.notifier.next_id();
             let audio = match &saved {
                 Some(s) if f.recording => {
-                    n.event = "recording".into();
+                    n.follows = std::mem::replace(&mut n.event, "recording".into());
                     n.text = format!("{} (recording, {:.0} s)", n.text, s.secs);
                     n.url = s.url.clone();
                     s.audio.clone()
@@ -376,6 +392,11 @@ fn summary(s: &Settings, host: Option<&Host>) -> String {
     }
     let on = s.rules.iter().filter(|r| r.enabled).count();
     format!("{on} rule{} on, {} destination{}", if on == 1 { "" } else { "s" }, names.len(), if names.len() == 1 { "" } else { "s" })
+}
+
+/// Each system's name, by its short name.
+fn system_names(setup: &Setup<Settings, NoConfig>) -> HashMap<String, String> {
+    setup.systems.iter().map(|s| (s.short_name.clone(), s.name.clone())).collect()
 }
 
 /// "1675303 (Engine 4)", or the number alone.
@@ -450,6 +471,7 @@ mod tests {
             (got["title"].as_str(), got["event"].as_str(), got["signals"][0].as_str()),
             (Some("LOCALTOWN FIRE PAGE"), Some("signal"), Some("wood:FD_PAGE"))
         );
+        assert_eq!(got["severity"].as_str(), Some("high"));
         assert!(run.logs().iter().any(|(_, l)| l.contains("LOCALTOWN FIRE PAGE: wood:FD_PAGE on TG 1 Fire Dispatch")), "{:?}", run.logs());
         assert!(!run.logs().iter().any(|(_, l)| l.contains("Any tone")), "not Morse");
     }
