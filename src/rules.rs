@@ -92,6 +92,7 @@ pub fn matches(r: &Rule, n: &Notice) -> bool {
     r.enabled
         && n.event == Some(r.event)
         && (r.systems.is_empty() || r.systems.iter().any(|s| s.eq_ignore_ascii_case(&n.system)))
+        && (r.sites.is_empty() || r.sites.iter().any(|s| s.eq_ignore_ascii_case(&n.site)))
         && listed(&r.talkgroups, &r.exclude_talkgroups, n.talkgroup)
         && listed(&r.units, &r.exclude_units, n.unit)
         && (r.signals.is_empty() || n.signals.iter().any(|h| r.signals.iter().any(|w| signal_is(w, &n.system, h))))
@@ -122,7 +123,9 @@ impl Notifier {
     pub fn notice(&mut self, rules: &[Rule], n: &Notice) -> Vec<(usize, Notification)> {
         let mut out = Vec::new();
         for (i, r) in rules.iter().enumerate().filter(|(_, r)| matches(r, n)) {
-            let what = format!("{}|{}|{:?}|{}|{}", r.name, n.system, n.talkgroup, n.signals.join(","), n.pattern);
+            // (A control channel's is its site's: each site is lost and back on its own.)
+            let site = if n.event == Some(Event::ControlChannel) { n.site.as_str() } else { "" };
+            let what = format!("{}|{}|{site}|{:?}|{}|{}", r.name, n.system, n.talkgroup, n.signals.join(","), n.pattern);
             if self.fired.get(&what).is_some_and(|&t| n.time - t < r.cooldown_s as f64) {
                 continue;
             }

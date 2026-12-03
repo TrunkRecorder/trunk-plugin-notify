@@ -41,8 +41,8 @@ pub struct Notification {
     pub time: f64,
     /// What the event said besides: a tone pattern's `pattern`, `tones`, `lengths`, `format`, ….
     pub detail: Value,
-    /// How serious it is, for routing it: `critical` (an emergency), `high` (a signal), `normal`
-    /// (a tone, a call), `info` (a new talkgroup or radio, a test) ([`severity`]).
+    /// How serious it is, for routing it: `critical` (an emergency), `high` (a signal, a control channel
+    /// lost or back), `normal` (a tone, a call), `info` (a new talkgroup or radio, a test) ([`severity`]).
     pub severity: String,
     /// What people call its system (Setup's name for it); left out when it has none.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -56,7 +56,7 @@ pub struct Notification {
 pub fn severity(event: &str) -> &'static str {
     match event {
         "emergency" => "critical",
-        "signal" => "high",
+        "signal" | "control_channel" => "high",
         "new_talkgroup" | "new_radio" | "test" => "info",
         _ => "normal",
     }
@@ -201,6 +201,7 @@ fn color(event: &str) -> u32 {
         "tone" => 0x1E88E5,
         "recording" => 0x43A047,
         "new_talkgroup" | "new_radio" => 0x8E24AA,
+        "control_channel" => 0x6D4C41,
         _ => 0x757575,
     }
 }
@@ -212,6 +213,7 @@ fn tag(event: &str) -> &'static str {
         "signal" | "tone" => "bell",
         "recording" => "speaker",
         "new_talkgroup" | "new_radio" => "new",
+        "control_channel" => "warning",
         _ => "radio",
     }
 }
@@ -355,6 +357,6 @@ mod tests {
         let v = serde_json::to_value(&n).unwrap();
         assert_eq!((v["severity"].as_str(), v["system_name"].as_str(), v["follows"].as_str()), (Some("critical"), Some("Wood County"), Some("emergency")));
         assert_eq!(v.as_object().unwrap().keys().next_back().map(String::as_str), Some("follows"));
-        assert_eq!([severity("signal"), severity("tone"), severity("new_radio")], ["high", "normal", "info"]);
+        assert_eq!([severity("signal"), severity("control_channel"), severity("tone"), severity("new_radio")], ["high", "high", "normal", "info"]);
     }
 }

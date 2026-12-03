@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- A rule can watch control channels: **A control channel is lost (or back)** (`control_channel`).
+  A site is lost when it has no control channel or decodes nothing on it, or decodes under a share of its usual rate
+  (**Under, % of its usual rate**, `belowPct`, 60 % as the web interface warns), for **For at
+  least, s** (`forS`, 60); back when it has recovered as long, with how long it was lost (**Say
+  when it's back**, `sayBack`). **Sites** (`sites`) narrows it by site name. The usual rate is
+  learned from what each site decodes while it does well. It reads the recorder's `status`, so it
+  works with every recorder this plugin does. Its `severity` is `high`, lost or back.
 - The notification's JSON (JSON webhooks, `{json}`, a command's stdin) has `severity` (`critical` for an
   emergency, `high` for a signal, `normal`, `info` for a new talkgroup or radio), for routing it without reading
   its words; `system_name`, what Setup calls the system; and, on a recording, `follows`: the event it follows,
