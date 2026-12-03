@@ -41,6 +41,25 @@ pub struct Notification {
     pub time: f64,
     /// What the event said besides: a tone pattern's `pattern`, `tones`, `lengths`, `format`, ….
     pub detail: Value,
+    /// How serious it is, for routing it: `critical` (an emergency), `high` (a signal, a control channel
+    /// lost or back), `normal` (a tone, a call), `info` (a new talkgroup or radio, a test) ([`severity`]).
+    pub severity: String,
+    /// What people call its system (Setup's name for it); left out when it has none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub system_name: String,
+    /// `recording`: the event it follows (`signal`, `emergency`, …), which `event` no longer says.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub follows: String,
+}
+
+/// How serious an event is: `critical`, `high`, `normal` or `info`.
+pub fn severity(event: &str) -> &'static str {
+    match event {
+        "emergency" => "critical",
+        "signal" | "control_channel" => "high",
+        "new_talkgroup" | "new_radio" | "test" => "info",
+        _ => "normal",
+    }
 }
 
 /// A test notification, for trying a destination.
@@ -49,6 +68,7 @@ pub fn test_notification() -> Notification {
         rule: "Test".into(),
         title: "Test".into(),
         event: "test".into(),
+        severity: severity("test").into(),
         text: "A test notification from Trunk Recorder Pro".into(),
         time: crate::now(),
         detail: json!({}),
@@ -324,5 +344,19 @@ mod tests {
         n.url = "http://x/calls/a.m4a".into();
         assert_eq!(payload(&t, &n, None).body, b"LOCALTOWN FIRE PAGE http://x/calls/a.m4a");
         assert_eq!(iso(0.0), "1970-01-01T00:00:00Z");
+    }
+
+    /// Severity, the system's name and what a recording follows: after the keys there were, and
+    /// the name and `follows` left out when there are none.
+    #[test]
+    fn severity_name_and_follows() {
+        let mut n = test_notification();
+        let v = serde_json::to_value(&n).unwrap();
+        assert_eq!((v["severity"].as_str(), v.get("system_name"), v.get("follows")), (Some("info"), None, None));
+        (n.event, n.severity, n.system_name, n.follows) = ("recording".into(), severity("emergency").into(), "Wood County".into(), "emergency".into());
+        let v = serde_json::to_value(&n).unwrap();
+        assert_eq!((v["severity"].as_str(), v["system_name"].as_str(), v["follows"].as_str()), (Some("critical"), Some("Wood County"), Some("emergency")));
+        assert_eq!(v.as_object().unwrap().keys().next_back().map(String::as_str), Some("follows"));
+        assert_eq!([severity("signal"), severity("control_channel"), severity("tone"), severity("new_radio")], ["high", "high", "normal", "info"]);
     }
 }

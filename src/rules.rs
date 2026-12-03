@@ -178,6 +178,9 @@ fn notification(id: u64, r: &Rule, n: &Notice) -> Notification {
         url: String::new(),
         time: n.time,
         detail: n.detail.clone(),
+        severity: crate::payload::severity(n.event.map_or("", Event::name)).into(),
+        system_name: String::new(),
+        follows: String::new(),
     }
 }
 
