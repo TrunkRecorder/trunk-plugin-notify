@@ -3,8 +3,11 @@
 ## The notification (format `json`)
 
 What a webhook in the JSON format is sent, and what a command gets on stdin. `event` is
-`signal`, `tone`, `emergency`, `call`, `new_talkgroup`, `new_radio`, `recording` (a call's
-recording, following a notification about it) or `test`.
+`signal`, `tone`, `emergency`, `call`, `new_talkgroup`, `new_radio`, `control_channel`, `recording` (a call's
+recording, following a notification about it) or `test`. `severity` says how serious it is, for
+routing it without reading the words: `critical` (an emergency), `high` (a signal, a control
+channel lost or back), `normal` (a tone, a call) or `info` (a new talkgroup or radio, a test). `system_name` is what Setup calls the
+system, left out when it has no name.
 
 ```json
 {
@@ -23,6 +26,7 @@ recording, following a notification about it) or `test`.
   "time": 1792687369.42,
   "detail": {
     "short_name": "wood",
+    "system_id": 1,
     "call_num": 18233,
     "talkgroup": 1,
     "alpha_tag": "Fire Dispatch",
@@ -38,7 +42,9 @@ recording, following a notification about it) or `test`.
     "origin": "audio",
     "text": "two-tone 467.13 → 1032.3 Hz, 1 + 3.02 s (Quick Call II)",
     "signals": ["FD_PAGE"]
-  }
+  },
+  "severity": "high",
+  "system_name": "Wood County"
 }
 ```
 
@@ -62,16 +68,21 @@ the recording, the same with the text ending "(call over, 21 s)" and no `url` or
   "url": "http://100.64.0.5:8091/calls/wood/2026/10/22/1-1792687369_452562500.m4a",
   "time": 1792687369.42,
   "detail": { "path": "wood/2026/10/22/1-1792687369_452562500", "length": 21.4 },
+  "severity": "high",
+  "system_name": "Wood County",
+  "follows": "signal",
   "audio": { "name": "1-1792687369_452562500.m4a", "type": "audio/mp4", "base64": "AAAAHGZ0eXBNNEEg…" }
 }
 ```
 
-`url` is there when **Link recordings from** is set; `audio` in what JSON webhooks are sent (a
+`follows` is the event the recording follows, which `event` no longer says; `severity` is that
+event's. `url` is there when **Link recordings from** is set; `audio` in what JSON webhooks are sent (a
 command gets the file as `TRP_AUDIO` instead).
 
 ## Discord
 
-An embed, coloured by event (signal orange, emergency red, tone blue, recording green, new purple).
+An embed, coloured by event (signal orange, emergency red, tone blue, recording green, new purple,
+control channel brown).
 A recording's audio is attached as a file (multipart, the JSON as `payload_json`).
 
 ```json
@@ -111,7 +122,7 @@ A recording's audio is attached as a file (multipart, the JSON as `payload_json`
 ## ntfy
 
 The words as the body, with the title and the rest in the URL's query: `title`, `tags` (`bell`,
-`rotating_light`, `speaker`, `new` or `radio`), `priority=high` for signals and emergencies, and
+`rotating_light`, `speaker`, `new`, `warning` for a control channel, or `radio`), `priority=high` for signals and emergencies, and
 `click` (the recording's link). A recording's audio is sent as the attachment, the words then as
 `message` and the file's name as `filename`.
 

@@ -21,9 +21,7 @@ recorder's computer. A call's recording can follow.
 - **Send a test** and **Send a test recording** on each destination
 - Its own page in the recorder's interface, and a **Notify** button on each signal
 
-Needs Trunk Recorder Pro 0.2.10 or later (plugin SDK 0.7.0). On an earlier recorder it runs, but
-hears no tones, and has no page of its own. Until SDK 0.7.0 is on crates.io, it's built from
-Trunk Recorder Pro's v0.2.10.
+Needs Trunk Recorder Pro newer than v0.5.3. Built with plugin SDK 0.21.0, as in v0.6.0.
 
 ## Install
 
@@ -61,8 +59,12 @@ Every condition a rule sets has to hold; one left empty is any. For "this or tha
 | ------- | --- | ------- | ----------- |
 | Name | `name` | | What it's called; the title when it has none |
 | On | `enabled` | `true` | |
-| When | `event` | `signal` | `signal`, `tone` (a tone is heard), `emergency`, `call`, `new_talkgroup` or `new_radio` |
+| When | `event` | `signal` | `signal`, `tone` (a tone is heard), `emergency`, `call`, `new_talkgroup`, `new_radio` or `control_channel` (a site's control channel is lost, or back: [below](#control-channels)) |
 | Systems | `systems` | | Short names |
+| Sites | `sites` | | `control_channel`: site names, as Setup has them (a system of one site: its short name); empty: any |
+| Under, % of its usual rate | `belowPct` | `60` | `control_channel`: lost under this share of the site's usual rate ([below](#control-channels)) |
+| For at least, s | `forS` | `60` | `control_channel`: how long it lasts before it's lost, and before it's back |
+| Say when it's back | `sayBack` | `true` | `control_channel`: a second message when it has recovered |
 | Signals | `signals` | | `signal`: which, as `system:ID` (an `ID` alone: any system's) |
 | Kinds of tone | `patterns` | | `tone`: `two_tone`, `long`, `hi_low`, `pulsed`, `digits` (DTMF), `knox`, `morse`, `sequence`, `beep` |
 | Tones | `tones` | | `tone`: particular tones, typed in ([below](#tones-typed-in)); empty: any tone of those kinds |
@@ -71,7 +73,7 @@ Every condition a rule sets has to hold; one left empty is any. For "this or tha
 | Only these radios | `units` | | The same, for radio IDs |
 | Not these radios | `excludeUnits` | | The same; one listed in both is left out |
 | Encryption | `encrypted` | `either` | Calls: `either`, `encrypted` or `clear` |
-| Not again within, s | `cooldownS` | `60` | Once for the same system, talkgroup and signal (or pattern) in this long |
+| Not again within, s | `cooldownS` | `60` | Once for the same system, talkgroup and signal (or pattern) in this long; a control channel's, once for the same site lost (or back) |
 | Title | `title` | | The headline. Placeholders: `{system}` `{site}` `{talkgroup}` `{alpha_tag}` `{unit}` `{unit_tag}` `{signals}` `{text}` `{rule}` `{event}` |
 | Message | `message` | | The words; empty: what happened. The same placeholders |
 | Send | `send` | `heard` | `heard` (at once), `call_end` (when the call it was on ends) or `both`. A radio's alarm, on no call, is sent at once ([below](#when-the-call-ends)) |
@@ -98,6 +100,28 @@ Tones a system sends that are named in the recorder are its **signals**: "a sign
 A new talkgroup or radio is one first heard after this plugin has known the system an hour, so
 starting with a new system doesn't announce everything on it. What's been heard is kept in the
 plugin's data folder.
+
+### Control channels
+
+"A control channel is lost (or back)" watches each site's control channel in the recorder's status,
+which comes every few seconds. A site is **lost** when it has no control channel (the recorder is
+searching for one) or decodes nothing on it, or when it decodes fewer messages a second than **Under, % of its usual rate**
+of its usual rate (60 %: where the web interface warns), and that has lasted **For at least, s**. It's
+**back** once it has been doing well again as long, and the message says how long it was lost:
+
+> Control channel lost: metro north, 851.0125 MHz: 3.0 msg/s, usual 130
+>
+> Control channel back: metro north, 851.0125 MHz: 128 msg/s, after 12 min
+
+A site's usual rate is learned by the plugin: what it decodes in its first five minutes, then over
+about an hour of doing well. A rate under 80 % of the usual one isn't learned from, so a site that
+stays poor doesn't come to look usual; a lasting change (a control channel moved) is learned again
+when the plugin next starts. A site searching, or decoding nothing, from the start is lost without one. A radio that stops
+sending is timed too: the recorder's status time stands still then, so the plugin's own clock counts. Each site is lost
+and back on its own, so one rule can watch every site of every system.
+
+The notification's `detail` has `state` (`lost` or `back`), `rate`, `usual`, `controlChannelHz` and,
+when it's back, `lostForS`.
 
 ### Destinations
 

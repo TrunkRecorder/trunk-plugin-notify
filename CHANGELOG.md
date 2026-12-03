@@ -5,6 +5,35 @@
 - A **Slack app** destination (`type: "slack"`, with a bot `token` and `channel`): messages go to the
   channel as blocks, and a recording is uploaded as a file with the message as its comment, which
   Slack's incoming webhooks can't do. Slack webhooks are unchanged.
+- A rule can watch control channels: **A control channel is lost (or back)** (`control_channel`).
+  A site is lost when it has no control channel or decodes nothing on it, or decodes under a share of its usual rate
+  (**Under, % of its usual rate**, `belowPct`, 60 % as the web interface warns), for **For at
+  least, s** (`forS`, 60); back when it has recovered as long, with how long it was lost (**Say
+  when it's back**, `sayBack`). **Sites** (`sites`) narrows it by site name. The usual rate is
+  learned from what each site decodes while it does well. It reads the recorder's `status`, so it
+  works with every recorder this plugin does. Its `severity` is `high`, lost or back.
+- The notification's JSON (JSON webhooks, `{json}`, a command's stdin) has `severity` (`critical` for an
+  emergency, `high` for a signal, `normal`, `info` for a new talkgroup or radio), for routing it without reading
+  its words; `system_name`, what Setup calls the system; and, on a recording, `follows`: the event it follows,
+  which `event` no longer says. They come after the keys there were, which are as they were, as are Discord's,
+  Slack's and ntfy's messages.
+
+## [0.2.5]
+
+- Built with trunk-recorder-plugin 0.21.0, Trunk Recorder Pro v0.6.0's: TETRA systems, their voice
+  mode and codec are read by name. Needs Trunk Recorder Pro newer than v0.5.3, as before.
+
+## [0.2.4]
+
+- Built with trunk-recorder-plugin 0.20.0, so it keeps working when a later recorder adds a kind of system,
+  a reason or a mode it doesn't know. Needs Trunk Recorder Pro newer than v0.5.3.
+
+## [0.2.3]
+
+- Built with trunk-recorder-plugin 0.19.0 from crates.io (it was built from Trunk Recorder Pro v0.2.10's
+  SDK 0.7.0): needs Trunk Recorder Pro newer than v0.5.3. A radio's emergency alarm is read as the SDK's
+  `UnitWhat::EmergencyAlarm`. A tone's `detail` now also has the recorder's `system_id` (and `site`,
+  `site_id` where a site heard it), as the recorder sends them.
 
 ## [0.2.2]
 
