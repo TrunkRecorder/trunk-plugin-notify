@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0]
+
+- A rule can watch pages: **A page is decoded** (`page`), the pages the Pager plugin decodes (POCSAG,
+  FLEX), which it shares with other plugins as products of the paging channel's calls. **Only these
+  capcodes** / **Not these capcodes** (`capcodes`, `excludeCapcodes`: numbers, ranges and patterns, as
+  talkgroups) and **Containing** (`words`: any of them in the message, any case) narrow it. A page is told
+  once per capcode and message in the cooldown, so one sent twice is one notification.
+- The notification has `capcode` and `message` on a page, and its `detail` is the page (`protocol`,
+  `baud`, `address`, `function`, `format`, `text`, `errors`) with the channel's `freq`, the call's `path`
+  and `transmission_id`. Titles, messages and webhook bodies take `{capcode}` and `{message}`; commands get
+  `TRP_CAPCODE` and `TRP_MESSAGE`. Its `severity` is `normal`; Discord shows the capcode, ntfy tags it
+  `pager`.
+- Pages need the Pager plugin. The recorder needs nothing new: products have been passed to plugins since v0.5.3.
+
 ## [0.3.0]
 
 - A **Slack app** destination (`type: "slack"`, with a bot `token` and `channel`): messages go to the

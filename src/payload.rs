@@ -16,8 +16,8 @@ pub struct Notification {
     /// The rule's name.
     pub rule: String,
     /// `signal`, `tone`, `emergency`, `call`, `new_talkgroup`, `new_radio`,
-    /// `recording` (a call's recording, following a notification about it)
-    /// or `test`.
+    /// `control_channel`, `page`, `recording` (a call's recording, following a
+    /// notification about it) or `test`.
     pub event: String,
     /// The headline: the rule's own title, or its name.
     pub title: String,
@@ -42,7 +42,7 @@ pub struct Notification {
     /// What the event said besides: a tone pattern's `pattern`, `tones`, `lengths`, `format`, ….
     pub detail: Value,
     /// How serious it is, for routing it: `critical` (an emergency), `high` (a signal, a control channel
-    /// lost or back), `normal` (a tone, a call), `info` (a new talkgroup or radio, a test) ([`severity`]).
+    /// lost or back), `normal` (a tone, a call, a page), `info` (a new talkgroup or radio, a test) ([`severity`]).
     pub severity: String,
     /// What people call its system (Setup's name for it); left out when it has none.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -50,6 +50,12 @@ pub struct Notification {
     /// `recording`: the event it follows (`signal`, `emergency`, …), which `event` no longer says.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub follows: String,
+    /// `page`: the pager it's for (POCSAG's RIC, FLEX's capcode).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capcode: Option<u64>,
+    /// `page`: its message; empty for a tone-only page.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub message: String,
 }
 
 /// How serious an event is: `critical`, `high`, `normal` or `info`.
@@ -103,6 +109,8 @@ pub fn render(template: &str, n: &Notification) -> String {
         ("{alpha_tag}", n.alpha_tag.clone()),
         ("{unit}", opt(n.unit)),
         ("{signals}", n.signals.join(", ")),
+        ("{capcode}", n.capcode.map_or(String::new(), |c| c.to_string())),
+        ("{message}", n.message.clone()),
     ]
     .into_iter()
     .map(|(k, v)| (k, value(v)))
@@ -123,6 +131,8 @@ pub fn command_env(n: &Notification) -> Vec<(&'static str, String)> {
         ("TRP_TALKGROUP", opt(n.talkgroup)),
         ("TRP_UNIT", opt(n.unit)),
         ("TRP_SIGNALS", n.signals.join(",")),
+        ("TRP_CAPCODE", n.capcode.map_or(String::new(), |c| c.to_string())),
+        ("TRP_MESSAGE", n.message.clone()),
     ]
 }
 
@@ -202,6 +212,7 @@ fn color(event: &str) -> u32 {
         "recording" => 0x43A047,
         "new_talkgroup" | "new_radio" => 0x8E24AA,
         "control_channel" => 0x6D4C41,
+        "page" => 0x00897B,
         _ => 0x757575,
     }
 }
@@ -214,6 +225,7 @@ fn tag(event: &str) -> &'static str {
         "recording" => "speaker",
         "new_talkgroup" | "new_radio" => "new",
         "control_channel" => "warning",
+        "page" => "pager",
         _ => "radio",
     }
 }
@@ -233,7 +245,11 @@ fn fields(n: &Notification) -> Vec<(&'static str, String)> {
     if !n.signals.is_empty() {
         f.push(("Signal", n.signals.join(", ")));
     }
-    if let Some(t) = n.detail["text"].as_str().filter(|t| !t.is_empty() && n.event != "recording") {
+    if let Some(c) = n.capcode {
+        f.push(("Capcode", c.to_string()));
+    }
+    // (A page's detail is the page, whose text is its message: not tones.)
+    if let Some(t) = n.detail["text"].as_str().filter(|t| !t.is_empty() && n.event != "recording" && n.capcode.is_none()) {
         f.push(("Tones", t.to_string()));
     }
     f
