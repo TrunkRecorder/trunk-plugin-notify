@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0]
 
 - A rule can watch pages: **A page is decoded** (`page`), the pages the Pager plugin decodes (POCSAG,
   FLEX), which it shares with other plugins as products of the paging channel's calls. **Only these
