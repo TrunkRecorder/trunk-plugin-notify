@@ -1,6 +1,6 @@
 //! Notifications — a Trunk Recorder Pro plugin: rules over what the recorder
 //! hears (a system's signals, tone patterns, emergencies, calls, new
-//! talkgroups and radios), and where word of it goes: webhooks (JSON,
+//! talkgroups and radios, pages the Pager plugin decodes), and where word of it goes: webhooks (JSON,
 //! Discord, Slack, ntfy) and commands, with a call's recording to follow.
 
 mod deliver;
@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use trunk_recorder_plugin::{
-    protocol::Page, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Reply, Setup, Status, TonePatternEvent, Topic,
-    UnitEvent, UnitWhat,
+    protocol::Page, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Setup, Status,
+    TonePatternEvent, Topic, UnitEvent, UnitWhat,
 };
 
 use health::{Change, Health};
@@ -83,7 +83,15 @@ impl Plugin for Notify {
     fn manifest() -> Manifest {
         Manifest {
             name: "Notifications".into(),
-            subscribe: vec![Topic::TonePattern, Topic::CallStart, Topic::CallEnd, Topic::Unit, Topic::CallConcluded, Topic::Status],
+            subscribe: vec![
+                Topic::TonePattern,
+                Topic::CallStart,
+                Topic::CallEnd,
+                Topic::Unit,
+                Topic::CallConcluded,
+                Topic::Status,
+                Topic::Product(Some(trunk_recorder_plugin::Page::KIND.into())),
+            ],
             page: Some(Page { title: "Notifications".into() }),
             live_settings: true,
             contribute: vec![Contribution {
@@ -266,6 +274,31 @@ impl Plugin for Notify {
         let saved = Saved { path: c.path.clone(), call_num: r.call_num, secs: r.call_length_ms as f64 / 1000.0, url, audio };
         self.after_call(due, Some(saved));
         self.host.call_result(&c.path, Outcome::Ok, if recording { "recording sent" } else { "sent" }, "");
+    }
+
+    // A page the Pager plugin decoded, once its call is over and saved (the recorder holds what's made
+    // of a running call till then): told at once, its call being done.
+    fn product(&mut self, p: Product) {
+        self.overdue();
+        let ProductData::Page(page) = &p.data else { return };
+        let call = p.call.clone().unwrap_or_default();
+        let said = if page.text.is_empty() { "(tone only)".to_string() } else { page.text.clone() };
+        let mut detail = serde_json::to_value(page).unwrap_or_default();
+        detail["freq"] = json!(call.freq_hz);
+        detail["path"] = json!(call.path);
+        detail["transmission_id"] = json!(p.transmission_id);
+        self.fire(Notice {
+            event: Some(Event::Page),
+            system: call.short_name.clone(),
+            talkgroup: (call.talkgroup != 0).then_some(call.talkgroup),
+            alpha_tag: call.talkgroup_tag.clone(),
+            capcode: Some(page.address),
+            message: page.text.clone(),
+            text: format!("Page {}: {said}", page.address),
+            time: p.time,
+            detail,
+            ..Default::default()
+        });
     }
 
     // Every few seconds: each site's control channel, watched by the rules for it.
@@ -603,11 +636,55 @@ mod tests {
         );
     }
 
+    /// A page the Pager plugin decoded: the rule for its capcode fires, with the page in the JSON.
+    #[cfg(unix)]
+    #[test]
+    fn a_page_fires_its_rule() {
+        let dir = testing::temp_dir("notify-page");
+        let out = dir.join("got.json");
+        let config = json!({
+            "rules": [
+                { "name": "Station 4", "event": "page", "capcodes": ["1234567"], "title": "{capcode}", "to": ["log"] },
+                { "name": "Other pagers", "event": "page", "capcodes": ["42"], "to": ["log"] }
+            ],
+            "destinations": [{ "name": "log", "type": "command", "command": format!("cat > {}", out.display()) }]
+        });
+        let page =
+            trunk_recorder_plugin::Page { protocol: "pocsag".into(), baud: 1200, address: 1234567, text: "MVA I-95 NB MM 12".into(), ..Default::default() };
+        let product = Product {
+            transmission_id: "t-1".into(),
+            time: now(),
+            call: Some(trunk_recorder_plugin::ProductCall { short_name: "paging".into(), freq_hz: 152_007_500.0, ..Default::default() }),
+            data: ProductData::Page(page),
+            ..Default::default()
+        };
+        let run = testing::run::<Notify>([HostMessage::Hello(testing::hello(&dir, config)), HostMessage::Product(product)]);
+        assert!(run.ready());
+        for _ in 0..50 {
+            if out.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let got: serde_json::Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(
+            (got["event"].as_str(), got["title"].as_str(), got["capcode"].as_u64(), got["message"].as_str(), got["text"].as_str()),
+            (Some("page"), Some("1234567"), Some(1234567), Some("MVA I-95 NB MM 12"), Some("Page 1234567: MVA I-95 NB MM 12"))
+        );
+        assert_eq!((got["short_name"].as_str(), got["talkgroup"].as_u64()), (Some("paging"), None));
+        assert_eq!(
+            (got["detail"]["protocol"].as_str(), got["detail"]["baud"].as_u64(), got["detail"]["freq"].as_f64()),
+            (Some("pocsag"), Some(1200), Some(152_007_500.0))
+        );
+        assert!(!run.logs().iter().any(|(_, l)| l.contains("Other pagers")));
+    }
+
     #[test]
     fn the_manifest_offers_a_page_and_a_button() {
         let m = trunk_recorder_plugin::describe::<Notify>();
         assert_eq!(m.page.as_ref().map(|p| p.title.as_str()), Some("Notifications"));
         assert_eq!(m.contribute[0].append, "rules");
+        assert!(m.subscribe.iter().any(|t| t.name() == "product.page"), "{:?}", m.subscribe);
         let schema = m.config.unwrap();
         assert_eq!(schema["properties"]["destinations"]["items"]["x-actions"][0]["id"], "test");
         assert_eq!(schema["properties"]["rules"]["items"]["properties"]["to"]["x-ref"], "destinations");

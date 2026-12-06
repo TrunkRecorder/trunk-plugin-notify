@@ -1,7 +1,7 @@
 # Notifications for Trunk Recorder Pro
 
 Tells you when something happens on the radio: a fire page goes out, a siren is set off, a radio
-sends an emergency alarm, a talkgroup is heard for the first time. Rules say what to watch for;
+sends an emergency alarm, a talkgroup is heard for the first time, a pager is paged. Rules say what to watch for;
 destinations say where word goes: Discord, Slack (webhook or app), ntfy, any webhook, or a command on the
 recorder's computer. A call's recording can follow.
 
@@ -10,7 +10,10 @@ recorder's computer. A call's recording can follow.
 - Rules over a system's **signals** (named pages, sirens, DTMF strings, Morse IDs), any **tone
   pattern**, **emergencies** (a call flagged emergency, or a radio's alarm), **calls** beginning,
   and **new talkgroups** and **radios**
-- Narrowed by system, talkgroup, radio and encryption; a cooldown so a rule fires once per event
+- **Pages** the [Pager plugin](https://github.com/TrunkRecorder/trunk-plugin-pager) decodes (POCSAG,
+  FLEX), by capcode and by words in the message, with the capcode, message and the rest of the page in
+  what's sent: a PagerMon-style feed to any webhook
+- Narrowed by system, talkgroup, radio, capcode and encryption; a cooldown so a rule fires once per event
 - Your own title and message ("LOCALTOWN FIRE PAGE"), with placeholders
 - Discord embeds, Slack blocks, ntfy (title, priority, click-through), the notification's JSON,
   or a body template of your own; headers for tokens
@@ -59,7 +62,7 @@ Every condition a rule sets has to hold; one left empty is any. For "this or tha
 | ------- | --- | ------- | ----------- |
 | Name | `name` | | What it's called; the title when it has none |
 | On | `enabled` | `true` | |
-| When | `event` | `signal` | `signal`, `tone` (a tone is heard), `emergency`, `call`, `new_talkgroup`, `new_radio` or `control_channel` (a site's control channel is lost, or back: [below](#control-channels)) |
+| When | `event` | `signal` | `signal`, `tone` (a tone is heard), `emergency`, `call`, `new_talkgroup`, `new_radio`, `control_channel` (a site's control channel is lost, or back: [below](#control-channels)) or `page` (a page is decoded: [below](#pages)) |
 | Systems | `systems` | | Short names |
 | Sites | `sites` | | `control_channel`: site names, as Setup has them (a system of one site: its short name); empty: any |
 | Under, % of its usual rate | `belowPct` | `60` | `control_channel`: lost under this share of the site's usual rate ([below](#control-channels)) |
@@ -72,9 +75,12 @@ Every condition a rule sets has to hold; one left empty is any. For "this or tha
 | Not these talkgroups | `excludeTalkgroups` | | The same; one listed in both is left out |
 | Only these radios | `units` | | The same, for radio IDs |
 | Not these radios | `excludeUnits` | | The same; one listed in both is left out |
+| Only these capcodes | `capcodes` | | `page`: the pagers it's for (POCSAG's RIC, FLEX's capcode): numbers, ranges and patterns, as talkgroups; empty: any |
+| Not these capcodes | `excludeCapcodes` | | `page`: the same; one listed in both is left out |
+| Containing | `words` | | `page`: words or phrases, any of which the message has in it (any case); empty: any message, tone-only pages too |
 | Encryption | `encrypted` | `either` | Calls: `either`, `encrypted` or `clear` |
-| Not again within, s | `cooldownS` | `60` | Once for the same system, talkgroup and signal (or pattern) in this long; a control channel's, once for the same site lost (or back) |
-| Title | `title` | | The headline. Placeholders: `{system}` `{site}` `{talkgroup}` `{alpha_tag}` `{unit}` `{unit_tag}` `{signals}` `{text}` `{rule}` `{event}` |
+| Not again within, s | `cooldownS` | `60` | Once for the same system, talkgroup and signal (or pattern) in this long; a control channel's, once for the same site lost (or back); a page's, once for the same capcode and message (a page sent twice is told once) |
+| Title | `title` | | The headline. Placeholders: `{system}` `{site}` `{talkgroup}` `{alpha_tag}` `{unit}` `{unit_tag}` `{signals}` `{capcode}` `{message}` `{text}` `{rule}` `{event}` |
 | Message | `message` | | The words; empty: what happened. The same placeholders |
 | Send | `send` | `heard` | `heard` (at once), `call_end` (when the call it was on ends) or `both`. A radio's alarm, on no call, is sent at once ([below](#when-the-call-ends)) |
 | With the recording | `recording` | `false` | The message when the call ends carries its audio ([below](#recordings)) |
@@ -123,6 +129,27 @@ and back on its own, so one rule can watch every site of every system.
 The notification's `detail` has `state` (`lost` or `back`), `rate`, `usual`, `controlChannelHz` and,
 when it's back, `lostForS`.
 
+### Pages
+
+"A page is decoded" takes the pages the [Pager plugin](https://github.com/TrunkRecorder/trunk-plugin-pager)
+decodes on a paging channel (it must be installed and on). A rule picks pages by **capcode** and by
+**words** in the message:
+
+> Station 4 page: Page 1234567: STRUCTURE FIRE 12 MAIN ST
+
+The notification has `capcode` and `message` (empty for a tone-only page) beside the usual keys, and
+its `detail` is the page as the Pager plugin made it: `protocol` (`pocsag` or `flex`), `baud`,
+`address`, `function` (POCSAG), `format`, `text`, `errors`, with the channel's `freq`, the call's
+`path` and `transmission_id`. The title and message take `{capcode}` and `{message}`; so does a
+webhook's own body, for a feed shaped as another service wants it:
+
+```json
+{ "address": "{capcode}", "message": "{message}", "source": "{system}" }
+```
+
+The recorder passes a page on once its call is over and saved, so a page is sent then, whatever
+**Send** says, and has no recording.
+
 ### Destinations
 
 | Setting | Key | Description |
@@ -133,10 +160,10 @@ when it's back, `lostForS`.
 | URL | `url` | Webhooks: where to |
 | Method | `method` | Webhooks: empty for POST |
 | Headers | `headers` | Webhooks: one a line, `Authorization: Bearer abc` |
-| Own body | `body` | Webhooks: a template in place of the format: `{title}` `{text}` `{rule}` `{event}` `{system}` `{talkgroup}` `{alpha_tag}` `{unit}` `{signals}` `{url}` `{json}`. One that begins `{` is sent as JSON, its values escaped |
+| Own body | `body` | Webhooks: a template in place of the format: `{title}` `{text}` `{rule}` `{event}` `{system}` `{talkgroup}` `{alpha_tag}` `{unit}` `{signals}` `{capcode}` `{message}` `{url}` `{json}`. One that begins `{` is sent as JSON, its values escaped |
 | Bot token | `token` | Slack apps: the app's bot token (`xoxb-…`), with the `chat:write` scope, and `files:write` to send recordings |
 | Channel | `channel` | Slack apps: the channel's ID (`C0123456789`). The app must be in the channel (`/invite @app`). A name works for messages, but files need the ID |
-| Command | `command` | Run by the shell, with the notification's JSON on stdin and `TRP_TITLE`, `TRP_TEXT`, `TRP_RULE`, `TRP_EVENT`, `TRP_SYSTEM`, `TRP_TALKGROUP`, `TRP_UNIT`, `TRP_SIGNALS`, `TRP_URL` and, for a recording, `TRP_AUDIO`. It has 30 seconds |
+| Command | `command` | Run by the shell, with the notification's JSON on stdin and `TRP_TITLE`, `TRP_TEXT`, `TRP_RULE`, `TRP_EVENT`, `TRP_SYSTEM`, `TRP_TALKGROUP`, `TRP_UNIT`, `TRP_SIGNALS`, `TRP_CAPCODE`, `TRP_MESSAGE`, `TRP_URL` and, for a recording, `TRP_AUDIO`. It has 30 seconds |
 
 ### When the call ends
 

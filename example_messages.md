@@ -3,10 +3,10 @@
 ## The notification (format `json`)
 
 What a webhook in the JSON format is sent, and what a command gets on stdin. `event` is
-`signal`, `tone`, `emergency`, `call`, `new_talkgroup`, `new_radio`, `control_channel`, `recording` (a call's
+`signal`, `tone`, `emergency`, `call`, `new_talkgroup`, `new_radio`, `control_channel`, `page`, `recording` (a call's
 recording, following a notification about it) or `test`. `severity` says how serious it is, for
 routing it without reading the words: `critical` (an emergency), `high` (a signal, a control
-channel lost or back), `normal` (a tone, a call) or `info` (a new talkgroup or radio, a test). `system_name` is what Setup calls the
+channel lost or back), `normal` (a tone, a call, a page) or `info` (a new talkgroup or radio, a test). `system_name` is what Setup calls the
 system, left out when it has no name.
 
 ```json
@@ -79,6 +79,40 @@ the recording, the same with the text ending "(call over, 21 s)" and no `url` or
 event's. `url` is there when **Link recordings from** is set; `audio` in what JSON webhooks are sent (a
 command gets the file as `TRP_AUDIO` instead).
 
+A page (`page`): `capcode` and `message` (empty for a tone-only page), and the page itself in
+`detail`:
+
+```json
+{
+  "id": 7,
+  "rule": "Station 4",
+  "event": "page",
+  "title": "Station 4 page",
+  "short_name": "paging",
+  "talkgroup": null,
+  "alpha_tag": "",
+  "unit": null,
+  "unit_tag": "",
+  "text": "Page 1234567: STRUCTURE FIRE 12 MAIN ST",
+  "call_num": null,
+  "time": 1796566723.49,
+  "detail": {
+    "protocol": "pocsag",
+    "baud": 1200,
+    "address": 1234567,
+    "function": 3,
+    "format": "alpha",
+    "text": "STRUCTURE FIRE 12 MAIN ST",
+    "freq": 152007500.0,
+    "path": "paging/2026/12/6/0-1796566723_152007500",
+    "transmission_id": "t-1796566723-0"
+  },
+  "severity": "normal",
+  "capcode": 1234567,
+  "message": "STRUCTURE FIRE 12 MAIN ST"
+}
+```
+
 ## Discord
 
 An embed, coloured by event (signal orange, emergency red, tone blue, recording green, new purple,
@@ -122,7 +156,7 @@ A recording's audio is attached as a file (multipart, the JSON as `payload_json`
 ## ntfy
 
 The words as the body, with the title and the rest in the URL's query: `title`, `tags` (`bell`,
-`rotating_light`, `speaker`, `new`, `warning` for a control channel, or `radio`), `priority=high` for signals and emergencies, and
+`rotating_light`, `speaker`, `new`, `warning` for a control channel, `pager` for a page, or `radio`), `priority=high` for signals and emergencies, and
 `click` (the recording's link). A recording's audio is sent as the attachment, the words then as
 `message` and the file's name as `filename`.
 
@@ -139,6 +173,8 @@ The notification's JSON on stdin, and:
 | `TRP_SYSTEM` | `wood` |
 | `TRP_TALKGROUP` | `1` |
 | `TRP_UNIT` | `1675303` |
+| `TRP_CAPCODE` | A page's capcode: `1234567` |
+| `TRP_MESSAGE` | A page's message |
 | `TRP_SIGNALS` | `wood:FD_PAGE` |
 | `TRP_URL` | a recording's link |
 | `TRP_AUDIO` | a recording's audio file (removed when the command ends) |

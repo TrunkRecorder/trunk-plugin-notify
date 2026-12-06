@@ -1,5 +1,5 @@
 //! Rules over what's heard: a notice (a signal, a tone pattern, an
-//! emergency, a call, a first) fires each enabled rule whose conditions all
+//! emergency, a call, a first, a page) fires each enabled rule whose conditions all
 //! hold and that hasn't fired for the same thing within its cooldown.
 
 use std::collections::HashMap;
@@ -34,6 +34,9 @@ pub struct Notice {
     pub call_num: Option<u64>,
     /// Calls: whether it's encrypted (as far as is known when it begins).
     pub encrypted: Option<bool>,
+    /// Pages: the pager it's for (POCSAG's RIC, FLEX's capcode), and its message (empty: tone only).
+    pub capcode: Option<u64>,
+    pub message: String,
     /// Unix s.
     pub time: f64,
     pub detail: Value,
@@ -98,11 +101,20 @@ pub fn matches(r: &Rule, n: &Notice) -> bool {
         && (r.signals.is_empty() || n.signals.iter().any(|h| r.signals.iter().any(|w| signal_is(w, &n.system, h))))
         && (r.patterns.is_empty() || r.patterns.iter().any(|p| p.name() == n.kind()))
         && (r.tones.is_empty() || n.event != Some(Event::Tone) || r.tones.iter().any(|t| tone_is(t, n)))
+        && (n.event != Some(Event::Page) || page_is(r, n))
         && match r.encrypted {
             Encryption::Either => true,
             Encryption::Encrypted => n.encrypted == Some(true),
             Encryption::Clear => n.encrypted == Some(false),
         }
+}
+
+/// A page is one rule `r` asks for: its capcode listed, and one of its words in the message.
+/// (Lists are of 32-bit numbers, as talkgroups': a capcode past them is in no list.)
+fn page_is(r: &Rule, n: &Notice) -> bool {
+    let words = |w: &String| !w.trim().is_empty() && n.message.to_lowercase().contains(&w.trim().to_lowercase());
+    listed(&r.capcodes, &r.exclude_capcodes, n.capcode.and_then(|c| u32::try_from(c).ok()))
+        && (r.words.iter().all(|w| w.trim().is_empty()) || r.words.iter().any(words))
 }
 
 /// The rules' state: when each last fired, for what.
@@ -125,7 +137,7 @@ impl Notifier {
         for (i, r) in rules.iter().enumerate().filter(|(_, r)| matches(r, n)) {
             // (A control channel's is its site's: each site is lost and back on its own.)
             let site = if n.event == Some(Event::ControlChannel) { n.site.as_str() } else { "" };
-            let what = format!("{}|{}|{site}|{:?}|{}|{}", r.name, n.system, n.talkgroup, n.signals.join(","), n.pattern);
+            let what = format!("{}|{}|{site}|{:?}|{}|{}|{:?}|{}", r.name, n.system, n.talkgroup, n.signals.join(","), n.pattern, n.capcode, n.message);
             if self.fired.get(&what).is_some_and(|&t| n.time - t < r.cooldown_s as f64) {
                 continue;
             }
@@ -155,6 +167,8 @@ fn fill(template: &str, r: &Rule, n: &Notice) -> String {
         ("{unit}", opt(n.unit)),
         ("{unit_tag}", n.unit_tag.clone()),
         ("{signals}", n.signal_names().join(", ")),
+        ("{capcode}", n.capcode.map_or(String::new(), |c| c.to_string())),
+        ("{message}", n.message.clone()),
     ]
     .iter()
     .fold(template.to_string(), |s, (k, v)| s.replace(k, v))
@@ -181,6 +195,8 @@ fn notification(id: u64, r: &Rule, n: &Notice) -> Notification {
         severity: crate::payload::severity(n.event.map_or("", Event::name)).into(),
         system_name: String::new(),
         follows: String::new(),
+        capcode: n.capcode,
+        message: n.message.clone(),
     }
 }
 
@@ -293,6 +309,39 @@ mod tests {
         assert!(n.notice(&rules, &heard("CLMRN", 401, &["CSP_FIRE"], 130.0)).is_empty(), "within the cooldown");
         assert_eq!(n.notice(&rules, &heard("CLMRN", 402, &["CSP_FIRE"], 130.0)).len(), 1, "another talkgroup is another thing");
         assert_eq!(n.notice(&rules, &heard("CLMRN", 401, &["CSP_FIRE"], 161.0)).len(), 1, "after it");
+    }
+
+    #[test]
+    fn pages_by_capcode_and_words() {
+        let page = |capcode: u64, message: &str, t: f64| Notice {
+            event: Some(Event::Page),
+            system: "paging".into(),
+            capcode: Some(capcode),
+            message: message.into(),
+            time: t,
+            ..Default::default()
+        };
+        let r = rule(json!({ "name": "Station 4", "event": "page", "capcodes": ["1234567", "1300000-1300099"], "excludeCapcodes": ["1300050"] }));
+        assert!(matches(&r, &page(1234567, "", 0.0)) && matches(&r, &page(1300010, "", 0.0)));
+        assert!(!matches(&r, &page(1300050, "", 0.0)), "excluded");
+        assert!(!matches(&r, &page(42, "", 0.0)));
+        assert!(!matches(&r, &Notice { event: Some(Event::Signal), ..page(1234567, "", 0.0) }), "not a page");
+        // Words: any of them, any case; none: any message, tone-only pages too.
+        let fire = rule(json!({ "name": "Fire", "event": "page", "words": ["STRUCTURE FIRE", "smoke"] }));
+        assert!(matches(&fire, &page(1, "Structure fire 12 Main St", 0.0)) && matches(&fire, &page(2, "SMOKE INVESTIGATION", 0.0)));
+        assert!(!matches(&fire, &page(1, "MEDICAL", 0.0)) && !matches(&fire, &page(1, "", 0.0)));
+        assert!(matches(&rule(json!({ "name": "any", "event": "page" })), &page(1, "", 0.0)));
+        // A capcode past 32 bits is in no list.
+        assert!(!matches(&r, &page(5_000_000_000, "", 0.0)));
+        assert!(matches(&rule(json!({ "name": "x", "event": "page", "excludeCapcodes": ["1"] })), &page(5_000_000_000, "", 0.0)));
+        // Once for the same capcode and message in the cooldown: a page sent twice is told once.
+        let rules = [rule(json!({ "name": "all", "event": "page", "message": "{capcode}: {message}" }))];
+        let mut n = Notifier::default();
+        let first = n.notice(&rules, &page(1234567, "MVA I-95", 100.0));
+        assert_eq!((first.len(), first[0].1.text.as_str(), first[0].1.capcode), (1, "1234567: MVA I-95", Some(1234567)));
+        assert!(n.notice(&rules, &page(1234567, "MVA I-95", 110.0)).is_empty());
+        assert_eq!(n.notice(&rules, &page(1234567, "CANCEL", 110.0)).len(), 1, "another message");
+        assert_eq!(n.notice(&rules, &page(7654321, "MVA I-95", 110.0)).len(), 1, "another pager");
     }
 
     #[test]

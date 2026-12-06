@@ -33,7 +33,7 @@ pub struct Settings {
 #[serde(rename_all = "camelCase", default)]
 #[schemars(extend(
     "x-title" = "name",
-    "x-summary" = ["{event}", "{signals|any signal}", "{tones}", "{patterns}", "{systems|any system}", "TG {talkgroups}", "radio {units}", "{send}", "{recording}", "→ {to|nowhere yet}"]
+    "x-summary" = ["{event}", "{signals|any signal}", "{tones}", "{patterns}", "{systems|any system}", "TG {talkgroups}", "radio {units}", "capcode {capcodes}", "{words}", "{send}", "{recording}", "→ {to|nowhere yet}"]
 ))]
 pub struct Rule {
     /// Name
@@ -105,18 +105,38 @@ pub struct Rule {
     /// Never these radio IDs, even when listed above.
     #[serde(deserialize_with = "patterns")]
     pub exclude_units: Vec<String>,
+    /// Only these capcodes
+    ///
+    /// The pagers a page is for (POCSAG's RIC, FLEX's capcode): numbers, ranges (1200000-1299999) and
+    /// patterns (12*). Empty: any.
+    #[serde(deserialize_with = "patterns")]
+    #[schemars(extend("x-when" = { "event": "page" }))]
+    pub capcodes: Vec<String>,
+    /// Not these capcodes
+    ///
+    /// Never these, even when listed above.
+    #[serde(deserialize_with = "patterns")]
+    #[schemars(extend("x-when" = { "event": "page" }))]
+    pub exclude_capcodes: Vec<String>,
+    /// Containing
+    ///
+    /// The message has one of these words or phrases in it (any case). Empty: any message, tone-only
+    /// pages too.
+    #[schemars(extend("x-when" = { "event": "page" }))]
+    pub words: Vec<String>,
     /// Encryption
     #[schemars(extend("x-when" = { "event": ["call", "emergency"] }))]
     pub encrypted: Encryption,
     /// Not again within, s
     ///
-    /// It fires once for the same system, talkgroup and signal (or pattern) in this long.
+    /// It fires once for the same system, talkgroup and signal (or pattern) in this long; a page, once
+    /// for the same capcode and message.
     #[schemars(range(min = 0, max = 86400))]
     pub cooldown_s: u32,
     /// Title
     ///
     /// What leads ("LOCALTOWN FIRE PAGE"). Empty: the rule's name. {system}, {talkgroup}, {alpha_tag},
-    /// {unit}, {unit_tag}, {signals}, {site} and {text} are filled in.
+    /// {unit}, {unit_tag}, {signals}, {site}, {capcode}, {message} (a page's) and {text} are filled in.
     pub title: String,
     /// Message
     ///
@@ -126,7 +146,7 @@ pub struct Rule {
     /// Send
     ///
     /// When it's heard, at once; when the call it was on ends; or both. (A radio's alarm, on no call,
-    /// is sent when it's heard.)
+    /// is sent when it's heard; a page, when its call is over and saved, which is when it comes.)
     pub send: When,
     /// With the recording
     ///
@@ -156,6 +176,9 @@ impl Default for Rule {
             exclude_talkgroups: Vec::new(),
             units: Vec::new(),
             exclude_units: Vec::new(),
+            capcodes: Vec::new(),
+            exclude_capcodes: Vec::new(),
+            words: Vec::new(),
             encrypted: Encryption::Either,
             cooldown_s: 60,
             title: String::new(),
@@ -185,6 +208,8 @@ pub enum Event {
     NewRadio,
     /// A control channel is lost (or back)
     ControlChannel,
+    /// A page is decoded (by the Pager plugin)
+    Page,
 }
 
 impl Event {
@@ -197,6 +222,7 @@ impl Event {
             Event::NewTalkgroup => "new_talkgroup",
             Event::NewRadio => "new_radio",
             Event::ControlChannel => "control_channel",
+            Event::Page => "page",
         }
     }
 }
@@ -346,8 +372,8 @@ pub struct Destination {
     /// Own body
     ///
     /// A template in place of the format. {title}, {text}, {rule}, {event}, {system},
-    /// {talkgroup}, {alpha_tag}, {unit}, {signals}, {url} and {json} (the notification) are filled
-    /// in. One that begins { is sent as JSON, its values escaped.
+    /// {talkgroup}, {alpha_tag}, {unit}, {signals}, {capcode}, {message} (a page's), {url} and {json}
+    /// (the notification) are filled in. One that begins { is sent as JSON, its values escaped.
     #[schemars(extend("x-multiline" = true))]
     #[schemars(extend("x-when" = { "type": "webhook" }))]
     pub body: String,
@@ -367,8 +393,8 @@ pub struct Destination {
     /// Command
     ///
     /// Run by the shell as the recorder's user, given the notification's JSON on stdin and
-    /// TRP_TITLE, TRP_TEXT, TRP_RULE, TRP_EVENT, TRP_SYSTEM, TRP_TALKGROUP, TRP_UNIT, TRP_SIGNALS and
-    /// TRP_URL. It has 30 seconds.
+    /// TRP_TITLE, TRP_TEXT, TRP_RULE, TRP_EVENT, TRP_SYSTEM, TRP_TALKGROUP, TRP_UNIT, TRP_SIGNALS,
+    /// TRP_CAPCODE, TRP_MESSAGE (a page's) and TRP_URL. It has 30 seconds.
     #[schemars(extend("x-when" = { "type": "command" }))]
     pub command: String,
 }
