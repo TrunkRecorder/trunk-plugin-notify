@@ -84,6 +84,8 @@ Every condition a rule sets has to hold; one left empty is any. For "this or tha
 | Message | `message` | | The words; empty: what happened. The same placeholders |
 | Send | `send` | `heard` | `heard` (at once), `call_end` (when the call it was on ends) or `both`. A radio's alarm, on no call, is sent at once ([below](#when-the-call-ends)) |
 | With the recording | `recording` | `false` | The message when the call ends carries its audio ([below](#recordings)) |
+| Include subsequent transmission call audio | `includeSubsequentTransmission` | `false` | For a short signal or tone recording, add a link to the next transmission ([below](#split-dispatches)) |
+| Minimum duration for a complete dispatch, s | `minimumDispatchS` | `8` | Look for the next transmission when the initial recording is shorter than this |
 | Send to | `to` | | Destinations, by name |
 
 ### Tones typed in
@@ -160,10 +162,10 @@ The recorder passes a page on once its call is over and saved, so a page is sent
 | URL | `url` | Webhooks: where to |
 | Method | `method` | Webhooks: empty for POST |
 | Headers | `headers` | Webhooks: one a line, `Authorization: Bearer abc` |
-| Own body | `body` | Webhooks: a template in place of the format: `{title}` `{text}` `{rule}` `{event}` `{system}` `{talkgroup}` `{alpha_tag}` `{unit}` `{signals}` `{capcode}` `{message}` `{url}` `{json}`. One that begins `{` is sent as JSON, its values escaped |
+| Own body | `body` | Webhooks: a template in place of the format: `{title}` `{text}` `{rule}` `{event}` `{system}` `{talkgroup}` `{alpha_tag}` `{unit}` `{signals}` `{capcode}` `{message}` `{url}` `{subsequent_url}` `{playback_url}` `{json}`. One that begins `{` is sent as JSON, its values escaped |
 | Bot token | `token` | Slack apps: the app's bot token (`xoxb-…`), with the `chat:write` scope, and `files:write` to send recordings |
 | Channel | `channel` | Slack apps: the channel's ID (`C0123456789`). The app must be in the channel (`/invite @app`). A name works for messages, but files need the ID |
-| Command | `command` | Run by the shell, with the notification's JSON on stdin and `TRP_TITLE`, `TRP_TEXT`, `TRP_RULE`, `TRP_EVENT`, `TRP_SYSTEM`, `TRP_TALKGROUP`, `TRP_UNIT`, `TRP_SIGNALS`, `TRP_CAPCODE`, `TRP_MESSAGE`, `TRP_URL` and, for a recording, `TRP_AUDIO`. It has 30 seconds |
+| Command | `command` | Run by the shell, with the notification's JSON on stdin and `TRP_TITLE`, `TRP_TEXT`, `TRP_RULE`, `TRP_EVENT`, `TRP_SYSTEM`, `TRP_TALKGROUP`, `TRP_UNIT`, `TRP_SIGNALS`, `TRP_CAPCODE`, `TRP_MESSAGE`, `TRP_URL`, `TRP_SUBSEQUENT_URL` and, for a recording, `TRP_AUDIO`. It has 30 seconds |
 
 ### When the call ends
 
@@ -197,6 +199,30 @@ A webhook or Slack app that can't be reached, or answers with a server error, is
 [Apprise API](https://github.com/caronc/apprise-api) URL.
 
 Recordings of calls decrypted with your keys are never sent or linked.
+
+### Split dispatches
+
+If a dispatcher unkeys after the tones and keys up again to speak, a signal or tone rule can put
+links to both recordings in the same call-end notification. Set **Link recordings from**, choose
+**When the call ends** or **Both**, turn on **With the recording**, then turn on
+**Include subsequent transmission call audio** and choose **Minimum duration for a complete dispatch, s**.
+
+When the initial recording's saved audio is shorter than that duration, Notify gives the next
+separate call on the same system and talkgroup 60 seconds to start after the initial call ends.
+If the next call starts in time, Notify waits for TRP to save it. If time runs out or that call has
+no available audio, Notify links the original recording. Calls at or above the threshold send once
+the original recording is saved. **Both** also sends an immediate alert.
+
+TRP's **Conversations** and **Call timeout** settings affect how transmissions are grouped and
+when TRP saves a call. If TRP saves the tones and speech together, the threshold applies to the
+duration of that entire recording.
+
+The tone recording keeps its usual link and attachment. The subsequent transmission is a link.
+JSON uses `url` and `subsequent_url`. Add `{subsequent_url}` to custom webhook templates to include the
+second link. To show just one link in a custom template, use `{playback_url}`. It links to the
+subsequent transmission when available and to the original recording otherwise. When there is a
+follow-up recording, the message shows its duration. Commands receive the second link in their
+JSON and as `TRP_SUBSEQUENT_URL`.
 
 ## What was sent
 

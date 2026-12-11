@@ -37,6 +37,9 @@ pub struct Notification {
     /// `recording`: where to play it (when the recorder's address is set).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// Link to the subsequent transmission when the recording is a two-part dispatch.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub subsequent_url: String,
     /// Unix seconds.
     pub time: f64,
     /// What the event said besides: a tone pattern's `pattern`, `tones`, `lengths`, `format`, ….
@@ -98,12 +101,15 @@ pub fn render(template: &str, n: &Notification) -> String {
     let escape = is_json(template);
     let value = |v: String| if escape { serde_json::to_string(&v).map(|q| q[1..q.len() - 1].to_string()).unwrap_or_default() } else { v };
     let opt = |v: Option<u32>| v.map_or(String::new(), |v| v.to_string());
+    let playback_url = if n.subsequent_url.is_empty() { &n.url } else { &n.subsequent_url };
     [
         ("{text}", n.text.clone()),
         ("{title}", n.title.clone()),
         ("{rule}", n.rule.clone()),
         ("{event}", n.event.clone()),
         ("{url}", n.url.clone()),
+        ("{subsequent_url}", n.subsequent_url.clone()),
+        ("{playback_url}", playback_url.clone()),
         ("{system}", n.short_name.clone()),
         ("{talkgroup}", opt(n.talkgroup)),
         ("{alpha_tag}", n.alpha_tag.clone()),
@@ -124,6 +130,7 @@ pub fn command_env(n: &Notification) -> Vec<(&'static str, String)> {
     vec![
         ("TRP_TITLE", n.title.clone()),
         ("TRP_URL", n.url.clone()),
+        ("TRP_SUBSEQUENT_URL", n.subsequent_url.clone()),
         ("TRP_TEXT", n.text.clone()),
         ("TRP_RULE", n.rule.clone()),
         ("TRP_EVENT", n.event.clone()),
@@ -183,14 +190,19 @@ pub fn payload(d: &Destination, n: &Notification, audio: Option<&Audio>) -> Payl
             if !n.url.is_empty() {
                 query.push(("click".into(), n.url.clone()));
             }
+            let message = if n.subsequent_url.is_empty() {
+                n.text.clone()
+            } else {
+                format!("{}\nTone recording: {}\nSubsequent transmission: {}", n.text, n.url, n.subsequent_url)
+            };
             match audio {
                 // The file is the body; the words go beside it.
                 Some((bytes, name)) => {
-                    query.push(("message".into(), n.text.clone()));
+                    query.push(("message".into(), message));
                     query.push(("filename".into(), name.clone()));
                     Payload { content_type: audio_type(name).into(), body: bytes.clone(), query, multipart: false }
                 }
-                None => Payload { content_type: "text/plain; charset=utf-8".into(), body: n.text.clone().into_bytes(), query, multipart: false },
+                None => Payload { content_type: "text/plain; charset=utf-8".into(), body: message.into_bytes(), query, multipart: false },
             }
         }
         Format::Json => {
@@ -284,6 +296,9 @@ fn discord(n: &Notification) -> Value {
     if !n.url.is_empty() {
         embed["url"] = json!(n.url);
     }
+    if !n.subsequent_url.is_empty() {
+        embed["description"] = json!(format!("{}\n[Play tone recording]({})\n[Play subsequent transmission]({})", n.text, n.url, n.subsequent_url));
+    }
     json!({ "username": "Trunk Recorder Pro", "embeds": [embed] })
 }
 
@@ -291,7 +306,9 @@ fn discord(n: &Notification) -> Value {
 fn slack_parts(n: &Notification) -> (String, String) {
     let context = fields(n).into_iter().map(|(k, v)| format!("*{k}:* {v}")).collect::<Vec<_>>().join("   ");
     let mut text = format!("*{}*\n{}", n.title, n.text);
-    if !n.url.is_empty() {
+    if !n.subsequent_url.is_empty() {
+        text.push_str(&format!("\n<{}|Play tone recording>\n<{}|Play subsequent transmission>", n.url, n.subsequent_url));
+    } else if !n.url.is_empty() {
         text.push_str(&format!("\n<{}|Play the recording>", n.url));
     }
     (text, context)
@@ -377,6 +394,46 @@ mod tests {
         n.url = "http://x/calls/a.m4a".into();
         assert_eq!(payload(&t, &n, None).body, b"LOCALTOWN FIRE PAGE http://x/calls/a.m4a");
         assert_eq!(iso(0.0), "1970-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn destinations_include_both_recording_links() {
+        let tone = "https://recorder.example/calls/tones.wav";
+        let dispatch = "https://recorder.example/calls/dispatch.m4a";
+        let mut n = Notification { event: "recording".into(), url: tone.into(), subsequent_url: dispatch.into(), ..test_notification() };
+        let body = |format| payload(&Destination { format, ..Default::default() }, &n, None).body;
+        let discord: Value = serde_json::from_slice(&body(Format::Discord)).unwrap();
+        let slack: Value = serde_json::from_slice(&body(Format::Slack)).unwrap();
+        for message in [
+            discord["embeds"][0]["description"].as_str().unwrap().to_string(),
+            slack["blocks"][0]["text"]["text"].as_str().unwrap().to_string(),
+            slack_comment(&n),
+            String::from_utf8(body(Format::Ntfy)).unwrap(),
+        ] {
+            assert!(message.contains(tone) && message.contains(dispatch));
+        }
+        let json: Value = serde_json::from_slice(&body(Format::Json)).unwrap();
+        assert_eq!((json["url"].as_str(), json["subsequent_url"].as_str()), (Some(tone), Some(dispatch)));
+        assert_eq!(render("{url} {subsequent_url}", &n), format!("{tone} {dispatch}"));
+        assert!(command_env(&n).contains(&("TRP_SUBSEQUENT_URL", dispatch.to_string())));
+        n.subsequent_url.clear();
+        assert!(serde_json::to_value(&n).unwrap().get("subsequent_url").is_none());
+    }
+
+    #[test]
+    fn custom_templates_can_choose_one_playback_link() {
+        let tone = "https://recorder.example/calls/tones.wav";
+        let dispatch = "https://recorder.example/calls/dispatch.wav";
+        let mut n = Notification { event: "recording".into(), url: tone.into(), subsequent_url: dispatch.into(), ..test_notification() };
+        let template = r#"{"message":"{text}","url":"{playback_url}","url_title":"Listen to recording"}"#;
+        let body: Value = serde_json::from_str(&render(template, &n)).unwrap();
+        assert_eq!(body, json!({ "message": n.text, "url": dispatch, "url_title": "Listen to recording" }));
+        n.subsequent_url.clear();
+        let body: Value = serde_json::from_str(&render(template, &n)).unwrap();
+        assert_eq!(body["url"], tone);
+        n.url.clear();
+        let body: Value = serde_json::from_str(&render(template, &n)).unwrap();
+        assert_eq!(body["url"], "");
     }
 
     /// Severity, the system's name and what a recording follows: after the keys there were, and
