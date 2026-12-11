@@ -155,8 +155,10 @@ pub struct Rule {
     pub recording: bool,
     /// Include subsequent transmission call audio
     ///
-    /// For a short tone call, wait up to 60 seconds for the next separate call on the same system
-    /// and talkgroup to start, then include its recording link. Set "Link recordings from" to use this option.
+    /// Purpose: for a short tone call when dispatch unkeys after the tones, and then keys back up to
+    /// announce the call in a separate transmission. This feature waits up to 60 seconds for the next
+    /// separate call on the same system and talkgroup to start, then includes its recording link.
+    /// Set "Link recordings from" to use this option.
     #[schemars(extend("x-when" = { "event": ["signal", "tone"], "send": ["call_end", "both"], "recording": true }))]
     pub include_subsequent_transmission: bool,
     /// Minimum duration for a complete dispatch, s
