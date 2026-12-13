@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0]
+
+- Each notification is also an alert on the recorder's event feed (Trunk Recorder Pro v0.7.0): **Lately** and
+  **Events** on the dashboard, and apps connected to the recorder, listen-only ones too. A rule sent only when
+  the call ends alerts then; one sent both times alerts once, when it's heard. Rules alert with or without a
+  destination.
+
 ## [0.4.1]
 
 - Built with trunk-recorder-plugin 0.23.0, made for Trunk Recorder Pro v0.7.0. A tone's pattern is read as the

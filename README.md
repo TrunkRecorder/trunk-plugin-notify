@@ -24,7 +24,7 @@ recorder's computer. A call's recording can follow.
 - **Send a test** and **Send a test recording** on each destination
 - Its own page in the recorder's interface, and a **Notify** button on each signal
 
-Needs Trunk Recorder Pro newer than v0.5.3. Built with plugin SDK 0.21.0, as in v0.6.0.
+Built with plugin SDK 0.23.0, as in Trunk Recorder Pro v0.7.0.
 
 ## Install
 
@@ -197,6 +197,16 @@ A webhook or Slack app that can't be reached, or answers with a server error, is
 [Apprise API](https://github.com/caronc/apprise-api) URL.
 
 Recordings of calls decrypted with your keys are never sent or linked.
+
+## On the recorder's event feed
+
+Each notification also shows as an alert on the recorder itself: **Lately** and **Events** on the dashboard, and
+any app connected to it. Its title, words, rule, system, talkgroup, radio and call go with it. A rule needs no
+destination for this. A rule sent when the call ends alerts then; one sent **both** times alerts once, when it's
+heard.
+
+Everyone who can open the recorder gets these alerts, listen-only visitors too. Keep that in mind for what a
+rule's title and message say (a page's words, a radio's name).
 
 ## What was sent
 
