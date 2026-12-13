@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use trunk_recorder_plugin::{
-    protocol::Page, Action, Alert, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Setup, Status,
-    TonePatternEvent, Topic, UnitEvent, UnitWhat,
+    protocol::Page, Action, Alert, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Setup,
+    Status, TonePatternEvent, Topic, UnitEvent, UnitWhat,
 };
 
 use health::{Change, Health};
@@ -278,7 +278,14 @@ impl Plugin for Notify {
         let audio = (recording && !r.decrypted && !bytes.is_empty() && bytes.len() <= MAX_ATTACH).then(|| Arc::new((bytes, name)));
         let base = self.settings.recorder_address.trim().trim_end_matches('/');
         let url = if base.is_empty() || r.decrypted { String::new() } else { format!("{base}/calls/{}.{ext}", c.path) };
-        let saved = Saved { path: c.path.clone(), transmission_id: r.transmission_id.clone(), call_num: r.call_num, secs: r.call_length_ms as f64 / 1000.0, url, audio };
+        let saved = Saved {
+            path: c.path.clone(),
+            transmission_id: r.transmission_id.clone(),
+            call_num: r.call_num,
+            secs: r.call_length_ms as f64 / 1000.0,
+            url,
+            audio,
+        };
         self.after_call(due, Some(saved));
         self.host.call_result(&c.path, Outcome::Ok, if recording { "recording sent" } else { "sent" }, "");
     }
@@ -393,7 +400,14 @@ impl Notify {
                 When::Both => (true, on_call),
             };
             if at_end {
-                self.follow_ups.push(FollowUp { n: note.clone(), to: rule.to.clone(), recording: rule.recording, alert: !now, since: Instant::now(), ended: None });
+                self.follow_ups.push(FollowUp {
+                    n: note.clone(),
+                    to: rule.to.clone(),
+                    recording: rule.recording,
+                    alert: !now,
+                    since: Instant::now(),
+                    ended: None,
+                });
             }
             if now {
                 let to = rule.to.clone();
