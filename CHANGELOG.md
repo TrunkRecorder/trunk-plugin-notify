@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1]
+
+- Built with trunk-recorder-plugin 0.23.0, made for Trunk Recorder Pro v0.7.0. A tone's pattern is read as the
+  SDK's kind, so one a later recorder adds still reaches a rule that takes any pattern. Control channel rules read
+  the recorder's new decode rate: messages a second on the air, and 0 once the radio has sent nothing for 10 s, so
+  a radio that stops is now a dip.
+
 ## [0.4.0]
 
 - A rule can watch pages: **A page is decoded** (`page`), the pages the Pager plugin decodes (POCSAG,
