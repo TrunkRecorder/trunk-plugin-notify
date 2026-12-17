@@ -27,7 +27,7 @@ use payload::Notification;
 use rules::{Notice, Notifier};
 use seen::Seen;
 use settings::{Destination, Event, Rule, Settings, When};
-use transmissions::{Subsequent, Transmissions};
+use transmissions::{dispatch_audio_ms, Subsequent, Transmissions};
 
 /// A follow-up waits this long for its call to end.
 const FOLLOW_UP_WAIT: Duration = Duration::from_secs(3600);
@@ -61,6 +61,7 @@ struct Saved {
     path: String,
     call_num: u64,
     secs: f64,
+    dispatch_secs: f64,
     has_audio: bool,
     url: String,
     audio: Option<deliver::Audio>,
@@ -313,7 +314,15 @@ impl Plugin for Notify {
         let audio = (recording && !r.decrypted && has_audio && bytes.len() <= MAX_ATTACH).then(|| Arc::new((bytes, name)));
         let base = self.recording_base();
         let url = if base.is_empty() || r.decrypted { String::new() } else { format!("{base}/calls/{}.{ext}", c.path) };
-        let saved = Saved { path: c.path.clone(), call_num: r.call_num, secs: r.audio_ms() as f64 / 1000.0, has_audio, url, audio };
+        let saved = Saved {
+            path: c.path.clone(),
+            call_num: r.call_num,
+            secs: r.audio_ms() as f64 / 1000.0,
+            dispatch_secs: dispatch_audio_ms(r) as f64 / 1000.0,
+            has_audio,
+            url,
+            audio,
+        };
         self.after_call(due, Some(saved));
         self.finish_dispatches(Instant::now());
         self.host.call_result(&c.path, Outcome::Ok, if recording { "recording sent" } else { "sent" }, "");
@@ -484,7 +493,7 @@ impl Notify {
             if let Some(s) = &saved {
                 n.call_num = Some(s.call_num);
                 n.detail = json!({ "path": s.path, "length": s.secs, "heard": n.detail });
-                if s.has_audio && !n.url.is_empty() && f.subsequent_threshold.is_some_and(|threshold| s.secs < threshold) {
+                if s.has_audio && !n.url.is_empty() && f.subsequent_threshold.is_some_and(|threshold| s.dispatch_secs < threshold) {
                     let next_call_by = f.ended.unwrap_or_else(Instant::now) + NEXT_CALL_WAIT;
                     self.dispatches.push(Dispatch { n, to: f.to, audio, base: self.recording_base().to_string(), initial_secs: s.secs, next_call_by });
                     continue;

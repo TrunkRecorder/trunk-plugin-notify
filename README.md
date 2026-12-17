@@ -209,6 +209,8 @@ links to both recordings in the same call-end notification. Set **Link recording
 
 When the initial recording's saved audio is shorter than that duration, Notify gives the next
 separate call on the same system and talkgroup 60 seconds to start after the initial call ends.
+For a recording with multiple Quick Call II groups, the threshold comparison discounts the tone
+audio of extra groups. Time between and after the groups counts toward the threshold.
 If the next call starts in time, Notify waits for TRP to save it. If time runs out or that call has
 no available audio, Notify links the original recording. Calls at or above the threshold send once
 the original recording is saved. **Both** also sends an immediate alert.

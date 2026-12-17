@@ -4,9 +4,37 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::time::Instant;
 
-use trunk_recorder_plugin::{CallInfo, ConcludedCall};
+use trunk_recorder_plugin::{CallInfo, CallRecord, ConcludedCall};
 
 use crate::SAVE_WAIT;
+
+/// Compare a page with multiple QC2 groups to the same call with one group.
+/// Only discount the audio covered by extra groups to account for their tone time.
+pub fn dispatch_audio_ms(call: &CallRecord) -> i64 {
+    let audio_ms = call.audio_ms();
+    let mut spans: Vec<_> = call
+        .tone_patterns
+        .iter()
+        .filter(|p| p.pattern == "two_tone" && p.format == "Quick Call II" && p.pos.is_finite() && p.pos >= 0.0 && p.len.is_finite() && p.len > 0.0)
+        .map(|p| ((p.pos * 1000.0).round() as i64, (((p.pos + p.len) * 1000.0).round() as i64).min(audio_ms)))
+        .filter(|(start, end)| start < end)
+        .collect();
+    spans.sort_unstable();
+    let mut spans = spans.into_iter();
+    let Some((_, mut tone_end)) = spans.next() else { return audio_ms };
+    let mut first_group = true;
+    let mut extra_tone_ms = 0;
+    for (start, end) in spans {
+        if start >= tone_end {
+            first_group = false;
+        }
+        if !first_group {
+            extra_tone_ms += (end - start.max(tone_end)).max(0);
+        }
+        tone_end = tone_end.max(end);
+    }
+    audio_ms - extra_tone_ms
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Subsequent<'a> {
@@ -114,6 +142,31 @@ mod tests {
     use super::*;
     use crate::NEXT_CALL_WAIT;
     use std::time::Duration;
+    use trunk_recorder_plugin::TonePattern;
+
+    fn qc2(pos: f64, len: f64) -> TonePattern {
+        TonePattern { pattern: "two_tone".into(), format: "Quick Call II".into(), pos, len, ..Default::default() }
+    }
+
+    #[test]
+    fn discounts_the_second_qc2_group_even_when_it_has_no_signal_name() {
+        let mut call = CallRecord { call_length_ms: 10_560, ..Default::default() };
+        assert_eq!(dispatch_audio_ms(&call), 10_560);
+        call.tone_patterns.push(TonePattern { signals: vec!["FIRE_PAGE".into()], ..qc2(1.28, 4.0) });
+        assert_eq!(dispatch_audio_ms(&call), 10_560);
+        call.tone_patterns.push(qc2(6.56, 4.0));
+        assert_eq!(dispatch_audio_ms(&call), 6_560);
+    }
+
+    #[test]
+    fn discounts_overlapping_extra_tones_once_and_keeps_other_audio() {
+        let call = CallRecord {
+            call_length_ms: 14_000,
+            tone_patterns: vec![qc2(6.0, 4.0), qc2(0.0, 2.0), TonePattern { format: "other".into(), ..qc2(3.0, 1.0) }, qc2(5.0, 4.0), qc2(14.0, 2.0)],
+            ..Default::default()
+        };
+        assert_eq!(dispatch_audio_ms(&call), 9_000);
+    }
 
     fn call(id: u32, short_name: &str, talkgroup: u32) -> CallInfo {
         CallInfo { id, short_name: short_name.into(), talkgroup, recording: true, ..Default::default() }
