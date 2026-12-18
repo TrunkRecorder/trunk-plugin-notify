@@ -138,7 +138,7 @@ impl Plugin for Notify {
             alpha_tag: e.alpha_tag.clone(),
             unit: (p.src > 0).then_some(p.src as u32),
             unit_tag: e.src_tag.clone(),
-            pattern: p.pattern.clone(),
+            pattern: p.pattern.name().into(),
             tones: p.tones.clone(),
             digits: p.digits.clone(),
             knox: p.knox,
@@ -529,7 +529,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use trunk_recorder_plugin::{testing, HostMessage, TonePattern};
+    use trunk_recorder_plugin::{testing, HostMessage, PatternKind, TonePattern};
 
     fn tone(signals: &[&str]) -> TonePatternEvent {
         TonePatternEvent {
@@ -538,7 +538,7 @@ mod tests {
             alpha_tag: "Fire Dispatch".into(),
             time: now(),
             pattern: TonePattern {
-                pattern: "two_tone".into(),
+                pattern: PatternKind::TwoTone,
                 tones: vec![467.1, 1032.3],
                 text: "two-tone 467.1 → 1032.3 Hz".into(),
                 signals: signals.iter().map(|s| s.to_string()).collect(),
@@ -607,7 +607,7 @@ mod tests {
                     decode_rate: rate,
                     ..Default::default()
                 };
-                msgs.push(HostMessage::Status(Status { time: t, systems: vec![site("north", north), site("south", south)] }));
+                msgs.push(HostMessage::Status(Status { time: t, systems: vec![site("north", north), site("south", south)], ..Default::default() }));
                 t += 3.0;
             }
         };
