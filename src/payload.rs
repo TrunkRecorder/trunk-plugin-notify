@@ -272,14 +272,24 @@ fn iso(t: f64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
+/// What Discord takes in an embed: a title 256 characters, the words 4096, a field's value 1024, the footer 2048.
+/// More is refused whole (a 400), so a long tone sequence's notification would never arrive.
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        s.chars().take(max - 1).collect::<String>() + "…"
+    }
+}
+
 fn discord(n: &Notification) -> Value {
     let mut embed = json!({
-        "title": n.title,
-        "description": n.text,
+        "title": clip(&n.title, 256),
+        "description": clip(&n.text, 4096),
         "color": color(&n.event),
         "timestamp": iso(n.time),
-        "fields": fields(n).into_iter().map(|(k, v)| json!({ "name": k, "value": v, "inline": true })).collect::<Vec<_>>(),
-        "footer": { "text": format!("Trunk Recorder Pro · {}", n.rule) },
+        "fields": fields(n).into_iter().map(|(k, v)| json!({ "name": k, "value": clip(&v, 1024), "inline": true })).collect::<Vec<_>>(),
+        "footer": { "text": clip(&format!("Trunk Recorder Pro · {}", n.rule), 2048) },
     });
     if !n.url.is_empty() {
         embed["url"] = json!(n.url);
@@ -320,6 +330,24 @@ pub fn slack(n: &Notification) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Discord refuses a whole embed for a title over 256 characters (a long tone sequence's, by default),
+    /// words over 4096 or a field over 1024: they're cut, ending in an ellipsis.
+    #[test]
+    fn a_discord_embed_is_cut_to_what_discord_takes() {
+        let mut n = test_notification();
+        n.title = format!("sequence {}", "1093.75 · ".repeat(60));
+        n.text = "x".repeat(5000);
+        n.detail = json!({ "text": "y".repeat(2000) });
+        let body: Value =
+            serde_json::from_slice(&payload(&Destination { name: "x".into(), format: Format::Discord, ..Default::default() }, &n, None).body).unwrap();
+        let e = &body["embeds"][0];
+        assert_eq!(e["title"].as_str().unwrap().chars().count(), 256);
+        assert_eq!(e["description"].as_str().unwrap().chars().count(), 4096);
+        assert!(e["fields"].as_array().unwrap().iter().all(|f| f["value"].as_str().unwrap().chars().count() <= 1024));
+        assert!(e["title"].as_str().unwrap().ends_with('…'));
+        assert_eq!(clip("short", 256), "short");
+    }
 
     #[test]
     fn templates() {

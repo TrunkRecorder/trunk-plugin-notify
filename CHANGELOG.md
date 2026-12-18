@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.2]
+
+- A Discord notification is cut to what Discord takes: a title of 256 characters, words of 4096, a field of 1024.
+  Discord refuses a whole message over a limit, and a tone sequence of twenty tones (a rule's default title is
+  the tones' words) was never delivered: "it answered 400 Bad Request".
+
 ## [0.4.1]
 
 - Built with trunk-recorder-plugin 0.23.0, made for Trunk Recorder Pro v0.7.0. A tone's pattern is read as the
