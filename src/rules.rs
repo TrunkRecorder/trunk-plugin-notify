@@ -190,6 +190,7 @@ fn notification(id: u64, r: &Rule, n: &Notice) -> Notification {
         text: if r.message.trim().is_empty() { n.text.clone() } else { fill(&r.message, r, n) },
         call_num: n.call_num,
         url: String::new(),
+        subsequent_url: String::new(),
         time: n.time,
         detail: n.detail.clone(),
         severity: crate::payload::severity(n.event.map_or("", Event::name)).into(),

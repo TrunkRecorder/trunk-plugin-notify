@@ -153,6 +153,19 @@ pub struct Rule {
     /// The message when the call ends carries its audio (see "Link recordings from").
     #[schemars(extend("x-when" = { "send": ["call_end", "both"] }))]
     pub recording: bool,
+    /// Include subsequent transmission call audio
+    ///
+    /// Purpose: for a short tone call when dispatch unkeys after the tones, and then keys back up to
+    /// announce the call in a separate transmission. This feature waits up to 60 seconds for the next
+    /// separate call on the same system and talkgroup to start, then includes its recording link.
+    /// Set "Link recordings from" to use this option.
+    #[schemars(extend("x-when" = { "event": ["signal", "tone"], "send": ["call_end", "both"], "recording": true }))]
+    pub include_subsequent_transmission: bool,
+    /// Minimum duration for a complete dispatch, s
+    ///
+    /// Wait for the next call when the saved audio of the initial call is shorter than this.
+    #[schemars(range(min = 1), extend("x-when" = { "event": ["signal", "tone"], "send": ["call_end", "both"], "recording": true, "includeSubsequentTransmission": true }))]
+    pub minimum_dispatch_s: u32,
     /// Send to
     #[schemars(extend("x-ref" = "destinations"))]
     pub to: Vec<String>,
@@ -185,8 +198,22 @@ impl Default for Rule {
             message: String::new(),
             send: When::Heard,
             recording: false,
+            include_subsequent_transmission: false,
+            minimum_dispatch_s: 8,
             to: Vec::new(),
         }
+    }
+}
+
+impl Rule {
+    pub fn subsequent_threshold(&self) -> Option<f64> {
+        (self.enabled
+            && self.include_subsequent_transmission
+            && self.recording
+            && matches!(self.event, Event::Signal | Event::Tone)
+            && matches!(self.send, When::CallEnd | When::Both)
+            && self.minimum_dispatch_s > 0)
+            .then_some(f64::from(self.minimum_dispatch_s))
     }
 }
 
@@ -372,8 +399,10 @@ pub struct Destination {
     /// Own body
     ///
     /// A template in place of the format. {title}, {text}, {rule}, {event}, {system},
-    /// {talkgroup}, {alpha_tag}, {unit}, {signals}, {capcode}, {message} (a page's), {url} and {json}
-    /// (the notification) are filled in. One that begins { is sent as JSON, its values escaped.
+    /// {talkgroup}, {alpha_tag}, {unit}, {signals}, {capcode}, {message} (a page's), {url},
+    /// {subsequent_url}, {playback_url} (the subsequent recording link if available, otherwise the
+    /// original) and {json} (the notification) are filled in. One that begins { is sent as JSON,
+    /// its values escaped.
     #[schemars(extend("x-multiline" = true))]
     #[schemars(extend("x-when" = { "type": "webhook" }))]
     pub body: String,
