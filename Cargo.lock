@@ -337,9 +337,9 @@ dependencies = [
 
 [[package]]
 name = "trunk-recorder-plugin"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "deee58578af5c40d485feed45b09193de02beb86282dbe8518bb1a36e0f9107e"
+checksum = "12ef885bf486aebb1a5eacbfd60c71b469e4407ef68aed5546e447e5596ddfae"
 dependencies = [
  "schemars",
  "serde",
@@ -491,3 +491,7 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[patch.unused]]
+name = "trunk-recorder-plugin"
+version = "0.24.0"

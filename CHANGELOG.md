@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- Built with trunk-recorder-plugin 0.24.0, made for Trunk Recorder Pro v0.8.0 (plugin API 2): it needs that recorder.
+  Each concluded call is reported on by what `call_concluded` returns (a call no rule follows is skipped, as before), so
+  the card never counts one as unreported. Nothing to change in settings; a second copy of the plugin, with its own
+  destinations and rules, is the recorder's now.
+
 ## [0.4.1]
 
 - Built with trunk-recorder-plugin 0.23.0, made for Trunk Recorder Pro v0.7.0. A tone's pattern is read as the

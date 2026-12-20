@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use trunk_recorder_plugin::{
-    protocol::Page, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Setup, Status,
-    TonePatternEvent, Topic, UnitEvent, UnitWhat,
+    protocol::Page, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Report, Setup,
+    Status, TonePatternEvent, Topic, UnitEvent, UnitWhat,
 };
 
 use health::{Change, Health};
@@ -245,7 +245,7 @@ impl Plugin for Notify {
         }
     }
 
-    fn call_concluded(&mut self, c: ConcludedCall) {
+    fn call_concluded(&mut self, c: ConcludedCall) -> Report {
         self.overdue();
         let r = &c.call;
         // The follow-ups about this call: its system and talkgroup, a moment it was on.
@@ -258,8 +258,7 @@ impl Plugin for Notify {
         let (due, keep): (Vec<FollowUp>, Vec<FollowUp>) = std::mem::take(&mut self.follow_ups).into_iter().partition(ours);
         self.follow_ups = keep;
         if due.is_empty() {
-            self.host.call_result(&c.path, Outcome::Skipped, "", "");
-            return;
+            return Report::skipped("not a call a rule follows");
         }
         let recording = due.iter().any(|f| f.recording);
         // Decrypted voice goes no further than the recorder was let send it: no audio, no link.
@@ -273,7 +272,7 @@ impl Plugin for Notify {
         let url = if base.is_empty() || r.decrypted { String::new() } else { format!("{base}/calls/{}.{ext}", c.path) };
         let saved = Saved { path: c.path.clone(), call_num: r.call_num, secs: r.call_length_ms as f64 / 1000.0, url, audio };
         self.after_call(due, Some(saved));
-        self.host.call_result(&c.path, Outcome::Ok, if recording { "recording sent" } else { "sent" }, "");
+        Report::Now { outcome: Outcome::Ok, message: (if recording { "recording sent" } else { "sent" }).into(), url: String::new() }
     }
 
     // A page the Pager plugin decoded, once its call is over and saved (the recorder holds what's made
