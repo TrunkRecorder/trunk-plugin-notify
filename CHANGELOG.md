@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.2]
 
 - Built with trunk-recorder-plugin 0.24.0, made for Trunk Recorder Pro v0.8.0 (plugin API 2): it needs that recorder.
   Each concluded call is reported on by what `call_concluded` returns (a call no rule follows is skipped, as before), so
