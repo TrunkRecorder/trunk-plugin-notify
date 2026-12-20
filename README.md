@@ -24,7 +24,7 @@ recorder's computer. A call's recording can follow.
 - **Send a test** and **Send a test recording** on each destination
 - Its own page in the recorder's interface, and a **Notify** button on each signal
 
-Built with plugin SDK 0.23.0, as in Trunk Recorder Pro v0.7.0.
+Needs Trunk Recorder Pro v0.8.0 or newer (plugin API 2). Built with plugin SDK 0.24.0.
 
 ## Install
 
@@ -206,7 +206,8 @@ destination for this. A rule sent when the call ends alerts then; one sent **bot
 heard.
 
 Everyone who can open the recorder gets these alerts, listen-only visitors too. Keep that in mind for what a
-rule's title and message say (a page's words, a radio's name).
+rule's title and message say (a page's words, a radio's name). To keep a rule off the feed, turn off its
+**On the event feed** box (on by default); it still sends to its destinations and is logged.
 
 ## What was sent
 

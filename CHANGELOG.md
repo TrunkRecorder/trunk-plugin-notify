@@ -2,10 +2,17 @@
 
 ## [0.5.0]
 
-- Each notification is also an alert on the recorder's event feed (Trunk Recorder Pro v0.7.0): **Lately** and
+- Each notification is also an alert on the recorder's event feed: **Lately** and
   **Events** on the dashboard, and apps connected to the recorder, listen-only ones too. A rule sent only when
   the call ends alerts then; one sent both times alerts once, when it's heard. Rules alert with or without a
-  destination.
+  destination. A rule's **On the event feed** box, on by default, keeps it off the feed.
+
+## [0.4.2]
+
+- Built with trunk-recorder-plugin 0.24.0, made for Trunk Recorder Pro v0.8.0 (plugin API 2): it needs that recorder.
+  Each concluded call is reported on by what `call_concluded` returns (a call no rule follows is skipped, as before), so
+  the card never counts one as unreported. Nothing to change in settings; a second copy of the plugin, with its own
+  destinations and rules, is the recorder's now.
 
 ## [0.4.1]
 

@@ -153,6 +153,11 @@ pub struct Rule {
     /// The message when the call ends carries its audio (see "Link recordings from").
     #[schemars(extend("x-when" = { "send": ["call_end", "both"] }))]
     pub recording: bool,
+    /// On the event feed
+    ///
+    /// Also an alert on the recorder's event feed, which anyone connected to the recorder sees, listen-only
+    /// too. Turn it off to keep this rule's words to its destinations and the log.
+    pub event_feed: bool,
     /// Send to
     #[schemars(extend("x-ref" = "destinations"))]
     pub to: Vec<String>,
@@ -185,6 +190,7 @@ impl Default for Rule {
             message: String::new(),
             send: When::Heard,
             recording: false,
+            event_feed: true,
             to: Vec::new(),
         }
     }

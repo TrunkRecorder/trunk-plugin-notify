@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use trunk_recorder_plugin::{
-    protocol::Page, Action, Alert, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Setup,
-    Status, TonePatternEvent, Topic, UnitEvent, UnitWhat,
+    protocol::Page, Action, Alert, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Report,
+    Setup, Status, TonePatternEvent, Topic, UnitEvent, UnitWhat,
 };
 
 use health::{Change, Health};
@@ -252,7 +252,7 @@ impl Plugin for Notify {
         }
     }
 
-    fn call_concluded(&mut self, c: ConcludedCall) {
+    fn call_concluded(&mut self, c: ConcludedCall) -> Report {
         self.overdue();
         let r = &c.call;
         // The follow-ups about this call: its system and talkgroup, a moment it was on.
@@ -265,8 +265,7 @@ impl Plugin for Notify {
         let (due, keep): (Vec<FollowUp>, Vec<FollowUp>) = std::mem::take(&mut self.follow_ups).into_iter().partition(ours);
         self.follow_ups = keep;
         if due.is_empty() {
-            self.host.call_result(&c.path, Outcome::Skipped, "", "");
-            return;
+            return Report::skipped("not a call a rule follows");
         }
         let recording = due.iter().any(|f| f.recording);
         // Decrypted voice goes no further than the recorder was let send it: no audio, no link.
@@ -287,7 +286,7 @@ impl Plugin for Notify {
             audio,
         };
         self.after_call(due, Some(saved));
-        self.host.call_result(&c.path, Outcome::Ok, if recording { "recording sent" } else { "sent" }, "");
+        Report::Now { outcome: Outcome::Ok, message: (if recording { "recording sent" } else { "sent" }).into(), url: String::new() }
     }
 
     // A page the Pager plugin decoded, once its call is over and saved (the recorder holds what's made
@@ -344,7 +343,9 @@ impl Plugin for Notify {
                 }
                 let n = site_notice(s, change, t);
                 for (_, note) in self.notifier.notice(std::slice::from_ref(r), &n) {
-                    self.host.alert(self.alert_of(&note));
+                    if r.event_feed {
+                        self.host.alert(self.alert_of(&note));
+                    }
                     self.tell(note, &r.to, None);
                 }
             }
@@ -404,21 +405,24 @@ impl Notify {
                     n: note.clone(),
                     to: rule.to.clone(),
                     recording: rule.recording,
-                    alert: !now,
+                    alert: !now && rule.event_feed,
                     since: Instant::now(),
                     ended: None,
                 });
             }
-            if now {
-                let to = rule.to.clone();
+            if !now {
+                continue;
+            }
+            let to = rule.to.clone();
+            if rule.event_feed {
                 let mut alert = self.alert_of(&note);
                 // A call still running, or a page's, concluded.
                 alert.call_id = note.call_num.and_then(|c| u32::try_from(c).ok());
                 alert.path = note.detail["path"].as_str().unwrap_or_default().into();
                 alert.transmission_id = note.detail["transmission_id"].as_str().unwrap_or_default().into();
                 self.host.alert(alert);
-                self.tell(note, &to, None);
             }
+            self.tell(note, &to, None);
         }
     }
 
@@ -799,7 +803,8 @@ mod tests {
         let config = json!({
             "rules": [
                 { "name": "At the end", "event": "signal", "send": "call_end" },
-                { "name": "Twice", "event": "signal", "send": "both", "title": "Fire page", "message": "Fire page: {signals}" }
+                { "name": "Twice", "event": "signal", "send": "both", "title": "Fire page", "message": "Fire page: {signals}" },
+                { "name": "Quiet", "event": "signal", "send": "both", "eventFeed": false }
             ]
         });
         let call = testing::call(&dir, "sys1", 101);
@@ -808,6 +813,8 @@ mod tests {
         let run = testing::run::<Notify>([HostMessage::Hello(testing::hello(&dir, config)), HostMessage::TonePattern(page), HostMessage::CallConcluded(call)]);
         let a = run.alerts();
         assert_eq!(a.len(), 2, "{a:?}");
+        // Off the feed, still sent (and logged).
+        assert!(run.logs().iter().any(|(_, l)| l.starts_with("Quiet: ")), "{:?}", run.logs());
         assert_eq!((a[0].title.as_str(), a[0].text.as_str(), a[0].rule.as_str()), ("Fire page", "sys1:FD_PAGE", "Twice"));
         assert_eq!((a[0].system_id, a[0].talkgroup, a[0].call_id, a[0].path.as_str()), (1, Some(101), Some(101), ""));
         assert_eq!((a[1].title.as_str(), a[1].call_id, a[1].path.as_str()), ("At the end", None, path.as_str()));
