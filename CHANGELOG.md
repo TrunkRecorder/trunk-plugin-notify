@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0]
+
+- Each notification is also an alert on the recorder's event feed: **Lately** and
+  **Events** on the dashboard, and apps connected to the recorder, listen-only ones too. A rule sent only when
+  the call ends alerts then; one sent both times alerts once, when it's heard. Rules alert with or without a
+  destination. A rule's **On the event feed** box, on by default, keeps it off the feed.
+- Built with trunk-recorder-plugin 0.26.1 (still plugin API 2, so Trunk Recorder Pro v0.8.0 or newer).
+
 ## [0.4.2]
 
 - Built with trunk-recorder-plugin 0.24.0, made for Trunk Recorder Pro v0.8.0 (plugin API 2): it needs that recorder.

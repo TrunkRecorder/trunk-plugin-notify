@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use trunk_recorder_plugin::{
-    protocol::Page, Action, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Report, Setup,
-    Status, TonePatternEvent, Topic, UnitEvent, UnitWhat,
+    protocol::Page, Action, Alert, CallInfo, ConcludedCall, Contribution, Host, Manifest, NoConfig, Outcome, Plugin, Product, ProductData, Reply, Report,
+    Setup, Status, TonePatternEvent, Topic, UnitEvent, UnitWhat,
 };
 
 use health::{Change, Health};
@@ -46,6 +46,8 @@ struct FollowUp {
     n: Notification,
     to: Vec<String>,
     recording: bool,
+    /// Not yet on the recorder's event feed: the rule sends at the call's end only.
+    alert: bool,
     since: Instant,
     /// When its call ended (it's then waiting for the call to be saved).
     ended: Option<Instant>,
@@ -54,6 +56,7 @@ struct FollowUp {
 /// A saved call, as follow-ups tell of it.
 struct Saved {
     path: String,
+    transmission_id: String,
     call_num: u64,
     secs: f64,
     url: String,
@@ -74,6 +77,8 @@ struct Notify {
     status_clock: Option<(f64, f64, f64)>,
     /// What people call each system, by short name (`system_name`).
     system_names: HashMap<String, String>,
+    /// Each system's id, by short name (what an alert names it by).
+    system_ids: HashMap<String, u32>,
 }
 
 impl Plugin for Notify {
@@ -107,6 +112,7 @@ impl Plugin for Notify {
 
     fn start(host: Host, setup: Setup<Settings, NoConfig>) -> Result<Self, String> {
         let system_names = system_names(&setup);
+        let system_ids = system_ids(&setup);
         let settings = setup.config;
         host.info(summary(&settings, Some(&host)));
         let sender = deliver::Sender::start(host.clone());
@@ -123,6 +129,7 @@ impl Plugin for Notify {
             health: Health::default(),
             status_clock: None,
             system_names,
+            system_ids,
         })
     }
 
@@ -270,7 +277,14 @@ impl Plugin for Notify {
         let audio = (recording && !r.decrypted && !bytes.is_empty() && bytes.len() <= MAX_ATTACH).then(|| Arc::new((bytes, name)));
         let base = self.settings.recorder_address.trim().trim_end_matches('/');
         let url = if base.is_empty() || r.decrypted { String::new() } else { format!("{base}/calls/{}.{ext}", c.path) };
-        let saved = Saved { path: c.path.clone(), call_num: r.call_num, secs: r.call_length_ms as f64 / 1000.0, url, audio };
+        let saved = Saved {
+            path: c.path.clone(),
+            transmission_id: r.transmission_id.clone(),
+            call_num: r.call_num,
+            secs: r.call_length_ms as f64 / 1000.0,
+            url,
+            audio,
+        };
         self.after_call(due, Some(saved));
         Report::Now { outcome: Outcome::Ok, message: (if recording { "recording sent" } else { "sent" }).into(), url: String::new() }
     }
@@ -329,6 +343,9 @@ impl Plugin for Notify {
                 }
                 let n = site_notice(s, change, t);
                 for (_, note) in self.notifier.notice(std::slice::from_ref(r), &n) {
+                    if r.event_feed {
+                        self.host.alert(self.alert_of(&note));
+                    }
                     self.tell(note, &r.to, None);
                 }
             }
@@ -357,6 +374,7 @@ impl Plugin for Notify {
         // (No warnings here: a name half typed in the form would be one.)
         self.host.debug(summary(&setup.config, None));
         self.system_names = system_names(&setup);
+        self.system_ids = system_ids(&setup);
         self.settings = setup.config;
         Ok(())
     }
@@ -383,12 +401,28 @@ impl Notify {
                 When::Both => (true, on_call),
             };
             if at_end {
-                self.follow_ups.push(FollowUp { n: note.clone(), to: rule.to.clone(), recording: rule.recording, since: Instant::now(), ended: None });
+                self.follow_ups.push(FollowUp {
+                    n: note.clone(),
+                    to: rule.to.clone(),
+                    recording: rule.recording,
+                    alert: !now && rule.event_feed,
+                    since: Instant::now(),
+                    ended: None,
+                });
             }
-            if now {
-                let to = rule.to.clone();
-                self.tell(note, &to, None);
+            if !now {
+                continue;
             }
+            let to = rule.to.clone();
+            if rule.event_feed {
+                let mut alert = self.alert_of(&note);
+                // A call still running, or a page's, concluded.
+                alert.call_id = note.call_num.and_then(|c| u32::try_from(c).ok());
+                alert.path = note.detail["path"].as_str().unwrap_or_default().into();
+                alert.transmission_id = note.detail["transmission_id"].as_str().unwrap_or_default().into();
+                self.host.alert(alert);
+            }
+            self.tell(note, &to, None);
         }
     }
 
@@ -434,7 +468,34 @@ impl Notify {
                 n.call_num = Some(s.call_num);
                 n.detail = json!({ "path": s.path, "length": s.secs, "heard": n.detail });
             }
+            if f.alert {
+                let mut alert = self.alert_of(&n);
+                if let Some(s) = &saved {
+                    alert.path = s.path.clone();
+                    alert.transmission_id = s.transmission_id.clone();
+                }
+                self.host.alert(alert);
+            }
             self.tell(n, &f.to, audio);
+        }
+    }
+
+    /// `n` as the recorder's event feed has it ([`Alert`]), naming no call.
+    fn alert_of(&self, n: &Notification) -> Alert {
+        // The feed shows "title: text": a text that starts with the title again says it once.
+        let said = format!("{}: ", n.title);
+        let text = match n.text.get(..said.len()) {
+            Some(start) if start.eq_ignore_ascii_case(&said) => &n.text[said.len()..],
+            _ => &n.text,
+        };
+        Alert {
+            title: n.title.clone(),
+            text: text.into(),
+            rule: n.rule.clone(),
+            system_id: self.system_ids.get(&n.short_name).copied().unwrap_or_default(),
+            talkgroup: n.talkgroup,
+            unit: n.unit,
+            ..Default::default()
         }
     }
 
@@ -501,6 +562,11 @@ fn site_notice(s: &health::Site, change: Change, t: f64) -> Notice {
 /// Each system's name, by its short name.
 fn system_names(setup: &Setup<Settings, NoConfig>) -> HashMap<String, String> {
     setup.systems.iter().map(|s| (s.short_name.clone(), s.name.clone())).collect()
+}
+
+/// Each system's id, by its short name.
+fn system_ids(setup: &Setup<Settings, NoConfig>) -> HashMap<String, u32> {
+    setup.systems.iter().map(|s| (s.short_name.clone(), s.id)).collect()
 }
 
 /// "1675303 (Engine 4)", or the number alone.
@@ -727,5 +793,31 @@ mod tests {
                 "Twice|wood:FD_PAGE on TG 1 Fire Dispatch (call over)",
             ]
         );
+    }
+
+    /// Each notification is an alert on the recorder's event feed, once: as it's heard, or when the
+    /// call ends for a rule that sends only then. It names its system by id and its call.
+    #[test]
+    fn alerts_on_the_event_feed() {
+        let dir = testing::temp_dir("notify-alert");
+        let config = json!({
+            "rules": [
+                { "name": "At the end", "event": "signal", "send": "call_end" },
+                { "name": "Twice", "event": "signal", "send": "both", "title": "Fire page", "message": "Fire page: {signals}" },
+                { "name": "Quiet", "event": "signal", "send": "both", "eventFeed": false }
+            ]
+        });
+        let call = testing::call(&dir, "sys1", 101);
+        let page = TonePatternEvent { short_name: "sys1".into(), talkgroup: 101, call_num: 101, time: call.call.start_time as f64 + 1.0, ..tone(&["FD_PAGE"]) };
+        let path = call.path.clone();
+        let run = testing::run::<Notify>([HostMessage::Hello(testing::hello(&dir, config)), HostMessage::TonePattern(page), HostMessage::CallConcluded(call)]);
+        let a = run.alerts();
+        assert_eq!(a.len(), 2, "{a:?}");
+        // Off the feed, still sent (and logged).
+        assert!(run.logs().iter().any(|(_, l)| l.starts_with("Quiet: ")), "{:?}", run.logs());
+        assert_eq!((a[0].title.as_str(), a[0].text.as_str(), a[0].rule.as_str()), ("Fire page", "sys1:FD_PAGE", "Twice"));
+        assert_eq!((a[0].system_id, a[0].talkgroup, a[0].call_id, a[0].path.as_str()), (1, Some(101), Some(101), ""));
+        assert_eq!((a[1].title.as_str(), a[1].call_id, a[1].path.as_str()), ("At the end", None, path.as_str()));
+        assert!(a[1].text.ends_with("(call over, 3 s)"), "{}", a[1].text);
     }
 }
