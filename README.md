@@ -24,7 +24,7 @@ recorder's computer. A call's recording can follow.
 - **Send a test** and **Send a test recording** on each destination
 - Its own page in the recorder's interface, and a **Notify** button on each signal
 
-Needs Trunk Recorder Pro v0.8.0 or newer (plugin API 2). Built with plugin SDK 0.24.0.
+Needs Trunk Recorder Pro v0.8.0 or newer (plugin API 2). Built with plugin SDK 0.26.1.
 
 ## Install
 
